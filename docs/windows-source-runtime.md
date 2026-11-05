@@ -67,7 +67,9 @@ source-test renderer selection remains unchanged.
 After packing and before copying packages into the consumer feed,
 `eng/librewinforms-verify-dawn-package.py` compares the actual six archived paths
 and bytes against that verified staging root. Duplicate, missing, extra, nested
-or changed members fail this boundary. Its eight rejection/invocation controls
+or changed members fail this boundary. The same stage runs the exact producer's
+DXC package verifier on the separately packed optional compiler package, including
+its original flat notice paths. Nine rejection/invocation controls
 use inert fixtures; the independent actual-project payload-only pack control also
 retains all six original files exactly. Neither control qualifies managed package
 compilation or application execution.

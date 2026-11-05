@@ -41,6 +41,8 @@ PROGPU_PACKAGE_GROUP=drawing-runtime \
   --configuration "${configuration}" --output "${progpu_package_output}" \
   -p:PackageVersion="${progpu_package_version}" -p:Version="${progpu_package_version}" \
   -p:ContinuousIntegrationBuild=true
+"${repo_root}/external/ProGPU/eng/progpu-verify-dx12-package.sh" \
+  "${progpu_package_output}/ProGPU.Backend.Dx12.${progpu_package_version}.nupkg"
 if [[ "${ProGpuIncludeDawnSystemWarp:-false}" == "true" ]]; then
   python3 "${repo_root}/eng/librewinforms-verify-dawn-package.py" \
     --package "${progpu_package_output}/ProGPU.Backend.Dawn.${progpu_package_version}.nupkg" \

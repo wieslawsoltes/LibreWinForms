@@ -86,6 +86,13 @@ class DawnPackageTests(unittest.TestCase):
         self.assertLess(source.index('"${repo_root}/external/ProGPU/eng/progpu-pack.sh"'), verify)
         self.assertLess(verify, source.index('cp "${progpu_package_output}"/*.nupkg'))
 
+    def test_dxc_package_uses_own_producer_verifier_before_consumer_copy(self):
+        source = (ROOT / "eng/librewinforms-pack-source-first.sh").read_text()
+        verify = source.index('"${repo_root}/external/ProGPU/eng/progpu-verify-dx12-package.sh"')
+        self.assertLess(source.index('"${dotnet}" pack "${repo_root}/external/ProGPU/src/ProGPU.Backend.Dx12/'), verify)
+        self.assertLess(verify, source.index('cp "${progpu_package_output}"/*.nupkg'))
+        self.assertIn('"${progpu_package_output}/ProGPU.Backend.Dx12.${progpu_package_version}.nupkg"', source[verify:])
+
 
 if __name__ == "__main__":
     unittest.main()
