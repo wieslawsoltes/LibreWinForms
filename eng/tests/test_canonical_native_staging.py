@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 
 
 ROOT = Path(__file__).resolve().parents[2]
-HELPER_COMMIT = "065e8cc0c027566f1316169063ba92f14fa715fb"
+HELPER_COMMIT = "a181a056c271912667aa14b4a8eccbbc0fe234a1"
 
 
 def drawing_package_ids():
@@ -116,7 +116,7 @@ class CanonicalNativeStagingTests(unittest.TestCase):
     def test_stages_exact_forms_progpu_checkout_not_wpf_prerequisite(self):
         status, arguments, root = self.run_step()
         self.assertEqual(status, 0)
-        self.assertEqual(arguments, ["a" * 40, root + "/external/ProGPU/artifacts/progpu-native/package", root + "/external/ProGPU/artifacts/progpu-dx12/package", root + "/external/ProGPU/artifacts/progpu-xlib/package", root + "/external/ProGPU/artifacts/progpu-wgpu-windows/package", root + "/external/ProGPU"])
+        self.assertEqual(arguments, ["a" * 40, root + "/external/ProGPU/artifacts/progpu-native/package", root + "/external/ProGPU/artifacts/progpu-dx12/package", root + "/external/ProGPU/artifacts/progpu-xlib/package", root + "/external/ProGPU/artifacts/progpu-wgpu-windows/package", root + "/external/ProGPU", root + "/external/ProGPU/artifacts/progpu-dawn-system-warp/package"])
 
     def test_failed_qualification_stops_packaging(self):
         status, arguments, _ = self.run_step(helper_status=23)
@@ -144,6 +144,8 @@ class ReleaseNativeStagingTests(CanonicalNativeStagingTests):
         self.assertIn("permissions:\n  actions: read\n  contents: write\n", workflow)
         self.assertIn("LIBREWINFORMS_NATIVE_STAGING_WPF_COMMIT: " + HELPER_COMMIT, workflow)
         self.assertIn("Checkout immutable LibreWPF native staging helper", workflow)
+        self.assertIn('ProGpuIncludeDawnSystemWarp: "true"', workflow)
+        self.assertIn("ProGpuDawnSystemWarpPayloadRoot: ${{ github.workspace }}/external/ProGPU/artifacts/progpu-dawn-system-warp/package", workflow)
         names = ["Align canonical LibreWPF ProGPU checkout",
                  "Stage exact successful ProGPU native runtimes for canonical packaging",
                  "Build canonical WindowsFormsIntegration from LibreWPF source",
@@ -277,7 +279,7 @@ class SourceFirstNativeStagingTests(unittest.TestCase):
     def test_stages_exact_gitlink_into_actual_forms_progpu_checkout(self):
         status, arguments, root = self.run_step()
         self.assertEqual(status, 0)
-        self.assertEqual(arguments, ["a" * 40, root + "/external/ProGPU/artifacts/progpu-native/package", root + "/external/ProGPU/artifacts/progpu-dx12/package", root + "/external/ProGPU/artifacts/progpu-xlib/package", root + "/external/ProGPU/artifacts/progpu-wgpu-windows/package", root + "/external/ProGPU"])
+        self.assertEqual(arguments, ["a" * 40, root + "/external/ProGPU/artifacts/progpu-native/package", root + "/external/ProGPU/artifacts/progpu-dx12/package", root + "/external/ProGPU/artifacts/progpu-xlib/package", root + "/external/ProGPU/artifacts/progpu-wgpu-windows/package", root + "/external/ProGPU", root + "/external/ProGPU/artifacts/progpu-dawn-system-warp/package"])
 
     def test_failed_producer_qualification_stops_packaging(self):
         status, arguments, _ = self.run_step(helper_status=23)
@@ -317,6 +319,8 @@ class SourceFirstNativeStagingTests(unittest.TestCase):
             if re.search(r"\./eng/librewinforms-pack(?:-source-first)?\.sh", body):
                 producers.append(job)
                 self.assertIn("eng/progpu-stage-ci-native-runtimes.sh", body)
+                self.assertIn('ProGpuIncludeDawnSystemWarp: "true"', body)
+                self.assertIn("ProGpuDawnSystemWarpPayloadRoot: ${{ github.workspace }}/external/ProGPU/artifacts/progpu-dawn-system-warp/package", body)
         self.assertEqual(producers, ["source-first-shadow", "packages"])
         packer = (ROOT / "eng/librewinforms-pack-source-first.sh").read_text()
         self.assertIn("PROGPU_PACKAGE_GROUP=drawing-runtime", packer)

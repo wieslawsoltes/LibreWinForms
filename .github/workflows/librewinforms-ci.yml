@@ -24,7 +24,7 @@ jobs:
       contents: read
       actions: read
     env:
-      LIBREWINFORMS_NATIVE_STAGING_WPF_COMMIT: 065e8cc0c027566f1316169063ba92f14fa715fb
+      LIBREWINFORMS_NATIVE_STAGING_WPF_COMMIT: a181a056c271912667aa14b4a8eccbbc0fe234a1
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,7 +68,8 @@ jobs:
             "${workspace_root}/external/ProGPU/artifacts/progpu-dx12/package" \
             "${workspace_root}/external/ProGPU/artifacts/progpu-xlib/package" \
             "${workspace_root}/external/ProGPU/artifacts/progpu-wgpu-windows/package" \
-            "${workspace_root}/external/ProGPU"
+            "${workspace_root}/external/ProGPU" \
+            "${workspace_root}/external/ProGPU/artifacts/progpu-dawn-system-warp/package"
       - name: Build actual backend and run original full-frame controls without input
         shell: pwsh
         env:
@@ -322,7 +323,9 @@ jobs:
       contents: read
       actions: read
     env:
-      LIBREWINFORMS_NATIVE_STAGING_WPF_COMMIT: 065e8cc0c027566f1316169063ba92f14fa715fb
+      ProGpuIncludeDawnSystemWarp: "true"
+      ProGpuDawnSystemWarpPayloadRoot: ${{ github.workspace }}/external/ProGPU/artifacts/progpu-dawn-system-warp/package
+      LIBREWINFORMS_NATIVE_STAGING_WPF_COMMIT: a181a056c271912667aa14b4a8eccbbc0fe234a1
 
     steps:
       - name: Checkout
@@ -367,6 +370,9 @@ jobs:
 
       - name: Validate source-first native staging contracts
         run: python3 -B eng/tests/test_canonical_native_staging.py SourceFirstNativeStagingTests
+
+      - name: Verify Dawn package inventory rejection controls
+        run: python3 -B eng/tests/test_dawn_package.py
 
       - name: Install Linux display and software WebGPU adapter
         shell: bash
@@ -417,7 +423,8 @@ jobs:
             "${GITHUB_WORKSPACE}/external/ProGPU/artifacts/progpu-dx12/package" \
             "${GITHUB_WORKSPACE}/external/ProGPU/artifacts/progpu-xlib/package" \
             "${GITHUB_WORKSPACE}/external/ProGPU/artifacts/progpu-wgpu-windows/package" \
-            "${GITHUB_WORKSPACE}/external/ProGPU"
+            "${GITHUB_WORKSPACE}/external/ProGPU" \
+            "${GITHUB_WORKSPACE}/external/ProGPU/artifacts/progpu-dawn-system-warp/package"
 
       - name: Validate source application Linux runtime assets
         run: python3 eng/tests/test_xlib_source_assets.py --runtime-root external/ProGPU/artifacts/progpu-xlib/package
@@ -615,13 +622,15 @@ jobs:
       contents: read
       actions: read
     env:
+      ProGpuIncludeDawnSystemWarp: "true"
+      ProGpuDawnSystemWarpPayloadRoot: ${{ github.workspace }}/external/ProGPU/artifacts/progpu-dawn-system-warp/package
       LIBREWINFORMS_DEV_PACKAGE_VERSION: 0.1.0-preview.65
       LIBREWINFORMS_BRIDGE_PACKAGE_VERSION: 0.1.0-preview.65
       LIBREWINFORMS_PROGPU_PACKAGE_VERSION: 0.1.0-preview.65
       LIBREWINFORMS_BRIDGE_REF: librewpf-v0.1.0-preview.65
       # Use the fully qualified owning source, including Windows RID SDK isolation.
       LIBREWINFORMS_CANONICAL_WFI_REF: beef4c0b83571448fa5bf897fd66f68f3077fdb1
-      LIBREWINFORMS_NATIVE_STAGING_WPF_COMMIT: 065e8cc0c027566f1316169063ba92f14fa715fb
+      LIBREWINFORMS_NATIVE_STAGING_WPF_COMMIT: a181a056c271912667aa14b4a8eccbbc0fe234a1
 
     steps:
       - name: Checkout
@@ -701,7 +710,8 @@ jobs:
             "${GITHUB_WORKSPACE}/external/ProGPU/artifacts/progpu-dx12/package" \
             "${GITHUB_WORKSPACE}/external/ProGPU/artifacts/progpu-xlib/package" \
             "${GITHUB_WORKSPACE}/external/ProGPU/artifacts/progpu-wgpu-windows/package" \
-            "${GITHUB_WORKSPACE}/external/ProGPU"
+            "${GITHUB_WORKSPACE}/external/ProGPU" \
+            "${GITHUB_WORKSPACE}/external/ProGPU/artifacts/progpu-dawn-system-warp/package"
 
       - name: Build canonical WindowsFormsIntegration from LibreWPF source
         shell: bash

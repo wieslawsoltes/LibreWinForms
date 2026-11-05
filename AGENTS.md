@@ -1,3 +1,10 @@
+Downstream Dawn companion packages explicitly enable publication and stage both
+Windows architectures from the same whole-qualified native archive and version.
+Preserve the exact producer source, owned verifier, six-file inventory, receipts
+and original bytes. Staging alone cannot enable optional packaging; validate the
+actual resulting package. Ordinary source renderer selection and original text/
+application qualification remain separate; see docs/windows-source-runtime.md.
+
 Ordinary GDI+ SingleBitPerPixel native paint keeps instruction-free coordinates
 and imports only validated scan/dropout bits from the same immutable font's
 separate monochrome capture. Keep the explicit composition in cache identity,

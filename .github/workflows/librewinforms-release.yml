@@ -46,7 +46,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
-      LIBREWINFORMS_NATIVE_STAGING_WPF_COMMIT: 065e8cc0c027566f1316169063ba92f14fa715fb
+      ProGpuIncludeDawnSystemWarp: "true"
+      ProGpuDawnSystemWarpPayloadRoot: ${{ github.workspace }}/external/ProGPU/artifacts/progpu-dawn-system-warp/package
+      LIBREWINFORMS_NATIVE_STAGING_WPF_COMMIT: a181a056c271912667aa14b4a8eccbbc0fe234a1
 
     steps:
       - name: Checkout
@@ -176,7 +178,8 @@ jobs:
             "${GITHUB_WORKSPACE}/external/ProGPU/artifacts/progpu-dx12/package" \
             "${GITHUB_WORKSPACE}/external/ProGPU/artifacts/progpu-xlib/package" \
             "${GITHUB_WORKSPACE}/external/ProGPU/artifacts/progpu-wgpu-windows/package" \
-            "${GITHUB_WORKSPACE}/external/ProGPU"
+            "${GITHUB_WORKSPACE}/external/ProGPU" \
+            "${GITHUB_WORKSPACE}/external/ProGPU/artifacts/progpu-dawn-system-warp/package"
 
       - name: Verify docs
         run: ./eng/librewinforms-verify-docs.sh
