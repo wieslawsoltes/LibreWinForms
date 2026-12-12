@@ -1279,9 +1279,11 @@ public unsafe partial class NativeWindow : MarshalByRefObject, IWin32Window, IHa
         }
     }
 
-    private sealed class PortableWindowEvents : ILibreWindowEvents
+    private sealed class PortableWindowEvents : ILibreWindowEvents, ILibreTextInputEvents
     {
         private readonly NativeWindow _owner;
+        // The box showing a composition, which keeps it until told it is over even if the focus has moved.
+        private WeakReference<TextBoxBase>? _composing;
 
         internal PortableWindowEvents(NativeWindow owner) => _owner = owner;
 
@@ -1360,6 +1362,43 @@ public unsafe partial class NativeWindow : MarshalByRefObject, IWin32Window, IHa
             {
                 control.DispatchPortableInput(inputEvent);
             }
+        }
+
+        public bool TryGetTextInput(out LibreTextInput input)
+        {
+            input = default;
+            if (!IsCurrent || _owner is not Control.ControlNativeWindow controlWindow
+                || controlWindow.GetControl() is not { } root || !root.PortableHasWindowFocus
+                || root.PortableFocusedControl is not TextBoxBase textBox
+                || !textBox.TryGetPortableTextInputCaret(out System.Drawing.RectangleF caret, out bool password))
+            {
+                return false;
+            }
+
+            // The window's input coordinates are the root's client coordinates.
+            System.Drawing.Point origin = root.PointToClient(textBox.PointToScreen(System.Drawing.Point.Empty));
+            input = new LibreTextInput(textBox, origin.X + caret.X, origin.Y + caret.Y, caret.Width, caret.Height,
+                password, textBox.Multiline);
+            return true;
+        }
+
+        public void SetComposition(string text, int caret)
+        {
+            TextBoxBase? target = null;
+            if (text.Length == 0)
+            {
+                _composing?.TryGetTarget(out target);
+                _composing = null;
+            }
+            else if (TryGetTextInput(out LibreTextInput input) && input.Target is TextBoxBase focused)
+            {
+                if (_composing is not null && _composing.TryGetTarget(out TextBoxBase? previous) && previous != focused)
+                    previous.SetPortableComposition(string.Empty, -1);
+                _composing = new(focused);
+                target = focused;
+            }
+
+            target?.SetPortableComposition(text, caret);
         }
     }
 #endif

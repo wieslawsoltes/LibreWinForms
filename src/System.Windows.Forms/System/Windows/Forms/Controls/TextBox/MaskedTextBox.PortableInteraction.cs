@@ -180,11 +180,13 @@ public partial class MaskedTextBox : IPortableRetainedTextLayoutOwner
 
             _portableMaskedCaretBounds = hasCaret
                 ? new(caret.Position.X + origin.X, caret.Position.Y + origin.Y, caretWidth, caret.Height) : default;
-            if (hasCaret && Enabled && _portableMaskedCaretVisible)
+            if (hasCaret && Enabled && _portableMaskedCaretVisible && !HasPortableComposition)
             {
                 using SolidBrush ink = new(ForeColor);
                 e.Graphics.FillRectangle(ink, _portableMaskedCaretBounds);
             }
+
+            PaintPortableComposition(e.Graphics);
 
             if (!hadLayout) ResetPortableMaskedCaret();
             return true;
