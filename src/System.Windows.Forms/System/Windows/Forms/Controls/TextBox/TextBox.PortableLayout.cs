@@ -185,11 +185,13 @@ public partial class TextBox
         _portableCaretBounds = needsCaret
             ? new RectangleF(caret.Position.X + origin.X, caret.Position.Y + origin.Y, caretWidth, caret.Height)
             : RectangleF.Empty;
-        if (Focused && Enabled && !placeholder && _portableCaretVisible)
+        if (Focused && Enabled && !placeholder && _portableCaretVisible && !HasPortableComposition)
         {
             using var ink = new SolidBrush(ForeColor);
             e.Graphics.FillRectangle(ink, _portableCaretBounds);
         }
+
+        PaintPortableComposition(e.Graphics);
 
         if (!hadLayout && !placeholder) ResetPortableCaretBlink();
         return true;
