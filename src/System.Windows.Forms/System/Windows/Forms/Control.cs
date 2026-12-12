@@ -5590,6 +5590,12 @@ public unsafe partial class Control :
             Control root = GetPortableTopLevelControl();
             if (root is ToolStripDropDown dropDown && !ReferenceEquals(this, dropDown))
                 dropDown.FocusPortableHostedControl(this);
+            else if (this is ContainerControl container
+                && container.ActiveControl is { Visible: true, CanFocus: true } active
+                && !ReferenceEquals(active, this))
+                // Win32 sends the container WM_SETFOCUS, and ContainerControl.WmSetFocus passes the focus on to its
+                // ActiveControl: clicking a Form's background keeps the keyboard on the control that had it.
+                container.FocusActiveControlInternal();
             else
                 root.SetPortableFocus(this);
         }
