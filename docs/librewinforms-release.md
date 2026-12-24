@@ -24,8 +24,8 @@ compiler runtime from the same exact producer. It never publishes
 and runtime source before packing LibreWinForms:
 
 ```bash
-LIBREWINFORMS_DEV_PACKAGE_VERSION=0.1.0-preview.71 \
-LIBREWINFORMS_PROGPU_PACKAGE_VERSION=0.1.0-preview.71 \
+LIBREWINFORMS_DEV_PACKAGE_VERSION=0.1.0-preview.72 \
+LIBREWINFORMS_PROGPU_PACKAGE_VERSION=0.1.0-preview.72 \
 LIBREWINFORMS_CANONICAL_WFI_SOURCE_ROOT=/path/to/LibreWPF \
 LIBREWINFORMS_CANONICAL_WFI_EXPECTED_COMMIT=<librewpf-commit> \
 ./eng/librewinforms-build-canonical-wfi.sh
@@ -40,8 +40,8 @@ NuGet-based; this source handoff is a release qualification path.
 Pack the release from a separate canonical-WFI output directory:
 
 ```bash
-LIBREWINFORMS_DEV_PACKAGE_VERSION=0.1.0-preview.71 \
-LIBREWINFORMS_PROGPU_PACKAGE_VERSION=0.1.0-preview.71 \
+LIBREWINFORMS_DEV_PACKAGE_VERSION=0.1.0-preview.72 \
+LIBREWINFORMS_PROGPU_PACKAGE_VERSION=0.1.0-preview.72 \
 LIBREWINFORMS_CANONICAL_WFI_PACKAGE_SOURCE=/path/to/LibreWPF/artifacts/packages/CanonicalWinForms \
 LIBREWINFORMS_CANONICAL_WFI_COMMIT=<librewpf-commit> \
 ./eng/librewinforms-pack.sh
@@ -57,11 +57,11 @@ contain two Forms identities.
 
 ## Package and provenance gates
 
-The preview.71 source refresh pins ProGPU
-`d688928385a266530db4c9e6d1b69675ee62a9ae` (`v0.1.0-preview.71`), including the
+The preview.72 source refresh pins ProGPU
+`d688928385a266530db4c9e6d1b69675ee62a9ae` (`v0.1.0-preview.72`), including the
 merged A10X uniform rounded-rectangle single-quad fix (#528), contributor rendering
 and runtime PRs (#533–#539), and NuGet.org Trusted Publishing (`nuget-org` OIDC
-with `NUGET_API_KEY` fallback). LibreWinForms preview.71 integrates merged PRs
+with `NUGET_API_KEY` fallback). LibreWinForms preview.72 integrates merged PRs
 #177/#195/#199/#200, guards portable `ToolStrip` drag-drop registration and
 `ToolStripItem.DoDragDrop` against `OLE32.dll` (#196), and declares GLFW Wayland
 physical-mode coordinate units (`1.0`) in `SilkMonitorService` (LibreWPF #311).
