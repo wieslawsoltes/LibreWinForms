@@ -138,6 +138,49 @@ public sealed class SilkMonitorServiceTests
         Assert.Throws<PlatformNotSupportedException>(() => service.GetMonitors());
     }
 
+    [Theory]
+    [InlineData(0x00060001, 1.0)] // GLFW_PLATFORM_WIN32
+    [InlineData(0x00060003, 1.0)] // GLFW_PLATFORM_WAYLAND
+    [InlineData(0x00060004, 1.0)] // GLFW_PLATFORM_X11
+    [InlineData(0x00060002, 2.0)] // GLFW_PLATFORM_COCOA (uses backing content scale)
+    [InlineData(0x00060005, null)] // GLFW_PLATFORM_NULL
+    [InlineData(0, null)]
+    public void ResolveGlfwPlatformNativeCoordinateScaleDeclaresPixelUnitsIncludingWaylandAndFailsClosedForUnknown(
+        int platform,
+        double? expectedScale)
+    {
+        double? scale = SilkMonitorService.ResolveGlfwPlatformNativeCoordinateScale(platform, static () => 2.0);
+
+        Assert.Equal(expectedScale, scale);
+    }
+
+    [Fact]
+    public void WaylandMonitorScaleConvertsPhysicalModeBoundsToDeviceAndLogicalCoordinates()
+    {
+        FakeMonitor monitor = new(
+            "Wayland-0",
+            0,
+            new Rectangle<int>(0, 0, 3840, 2160),
+            new VideoMode(new Vector2D<int>(3840, 2160), 60));
+        SilkMonitorService service = new(
+            () => [monitor],
+            () => monitor,
+            _ => 2.0,
+            _ => new Rectangle<int>(0, 0, 3840, 2160),
+            _ => SilkMonitorService.ResolveGlfwPlatformNativeCoordinateScale(0x00060003, static () => 2.0),
+            _ => new Rectangle<int>(0, 0, 3840, 2160));
+
+        LibreMonitor mapped = Assert.Single(service.GetMonitors());
+
+        Assert.Equal(1.0, mapped.NativeCoordinateScale);
+        Assert.Equal(
+            new LibreRectangle(0, 0, 3840, 2160),
+            LibreMonitorCoordinates.ToManaged(mapped, LibreWindowCoordinateMode.DevicePixels).Bounds);
+        Assert.Equal(
+            new LibreRectangle(0, 0, 1920, 1080),
+            LibreMonitorCoordinates.ToManaged(mapped, LibreWindowCoordinateMode.Logical).Bounds);
+    }
+
     private sealed class FakeMonitor : IMonitor
     {
         public FakeMonitor(string name, int index, Rectangle<int> bounds, VideoMode videoMode)

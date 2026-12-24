@@ -9,7 +9,9 @@ using System.Drawing.Imaging;
 using System.Private.Windows.Ole;
 using System.Windows.Forms.Layout;
 using Windows.Win32.System.Ole;
+#if !LIBREWINFORMS_PORTABLE
 using Com = Windows.Win32.System.Com;
+#endif
 
 namespace System.Windows.Forms;
 
@@ -2191,6 +2193,27 @@ public abstract partial class ToolStripItem :
             dataObject = iwdata;
         }
 
+#if LIBREWINFORMS_PORTABLE
+        Control? dragHost = ParentInternal ?? Owner;
+        if (dragHost is null)
+        {
+            return DragDropEffects.None;
+        }
+
+        DataObject portableData = dataObject as DataObject ?? new DataObject(dataObject);
+        ISupportOleDropSource dropSource = ParentInternal is not null
+            && ParentInternal.AllowItemReorder
+            && ParentInternal.ItemReorderDropSource is not null
+            ? ParentInternal.ItemReorderDropSource
+            : this;
+        return dragHost.DoPortableDragDrop(
+            portableData,
+            allowedEffects,
+            dragImage,
+            cursorOffset,
+            useDefaultDragImage,
+            dropSource);
+#else
         DROPEFFECT finalEffect;
 
         try
@@ -2211,6 +2234,7 @@ public abstract partial class ToolStripItem :
         }
 
         return (DragDropEffects)finalEffect;
+#endif
     }
 
     /// <summary>

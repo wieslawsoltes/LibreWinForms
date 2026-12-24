@@ -24,8 +24,8 @@ compiler runtime from the same exact producer. It never publishes
 and runtime source before packing LibreWinForms:
 
 ```bash
-LIBREWINFORMS_DEV_PACKAGE_VERSION=0.1.0-preview.70 \
-LIBREWINFORMS_PROGPU_PACKAGE_VERSION=0.1.0-preview.70 \
+LIBREWINFORMS_DEV_PACKAGE_VERSION=0.1.0-preview.71 \
+LIBREWINFORMS_PROGPU_PACKAGE_VERSION=0.1.0-preview.71 \
 LIBREWINFORMS_CANONICAL_WFI_SOURCE_ROOT=/path/to/LibreWPF \
 LIBREWINFORMS_CANONICAL_WFI_EXPECTED_COMMIT=<librewpf-commit> \
 ./eng/librewinforms-build-canonical-wfi.sh
@@ -40,8 +40,8 @@ NuGet-based; this source handoff is a release qualification path.
 Pack the release from a separate canonical-WFI output directory:
 
 ```bash
-LIBREWINFORMS_DEV_PACKAGE_VERSION=0.1.0-preview.70 \
-LIBREWINFORMS_PROGPU_PACKAGE_VERSION=0.1.0-preview.70 \
+LIBREWINFORMS_DEV_PACKAGE_VERSION=0.1.0-preview.71 \
+LIBREWINFORMS_PROGPU_PACKAGE_VERSION=0.1.0-preview.71 \
 LIBREWINFORMS_CANONICAL_WFI_PACKAGE_SOURCE=/path/to/LibreWPF/artifacts/packages/CanonicalWinForms \
 LIBREWINFORMS_CANONICAL_WFI_COMMIT=<librewpf-commit> \
 ./eng/librewinforms-pack.sh
@@ -57,18 +57,14 @@ contain two Forms identities.
 
 ## Package and provenance gates
 
-The preview.70 source refresh pins ProGPU
-`2236345c688a60d40e7a40c0ab02713b58833d4e`, the exact revision whose complete
-[Build 38994881510](https://github.com/wieslawsoltes/ProGPU/actions/runs/38994881510)
-passed all 59 jobs, with all 68 PR checks passing. One ARM64 drawings job required
-a single bounded rerun after its SDK-installer PowerShell process crashed before
-product compilation; the original failed log is retained.
-This producer includes the earlier snapshot, chart-series, pipeline-cache and
-Win32 button-packet fixes plus automatic ordered GPU queries for actual owned
-D3D12/DXC devices. Both Windows architectures retain all 210 complete query
-records and full result buffers against the independent original reference,
-alongside the existing FXC controls. ProGPU #390 remains pending original WPF
-modal/Gallery acceptance; these query results do not qualify desktop behavior.
+The preview.71 source refresh pins ProGPU
+`d688928385a266530db4c9e6d1b69675ee62a9ae` (`v0.1.0-preview.71`), including the
+merged A10X uniform rounded-rectangle single-quad fix (#528), contributor rendering
+and runtime PRs (#533–#539), and NuGet.org Trusted Publishing (`nuget-org` OIDC
+with `NUGET_API_KEY` fallback). LibreWinForms preview.71 integrates merged PRs
+#177/#195/#199/#200, guards portable `ToolStrip` drag-drop registration and
+`ToolStripItem.DoDragDrop` against `OLE32.dll` (#196), and declares GLFW Wayland
+physical-mode coordinate units (`1.0`) in `SilkMonitorService` (LibreWPF #311).
 Native staging selects this exact successful producer.
 
 The canonical WFI lane uses LibreWPF `beef4c0b83571448fa5bf897fd66f68f3077fdb1`,

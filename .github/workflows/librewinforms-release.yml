@@ -6,7 +6,7 @@ on:
       version:
         description: NuGet package version to build.
         required: true
-        default: 0.1.0-preview.70
+        default: 0.1.0-preview.71
       source_tag:
         description: Existing immutable librewinforms-v tag to rebuild with this workflow. Empty uses the workflow ref.
         required: false
@@ -45,6 +45,9 @@ jobs:
     name: Build preview packages
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      tag: ${{ steps.release.outputs.tag }}
     env:
       ProGpuIncludeDawnSystemWarp: "true"
       ProGpuDawnSystemWarpPayloadRoot: ${{ github.workspace }}/external/ProGPU/artifacts/progpu-dawn-system-warp/package
@@ -107,6 +110,7 @@ jobs:
           echo "LIBREWINFORMS_CANONICAL_WFI_REF=${canonical_wfi_ref}" >> "${GITHUB_ENV}"
           echo "bridge_ref=${bridge_ref}" >> "${GITHUB_OUTPUT}"
           echo "canonical_wfi_ref=${canonical_wfi_ref}" >> "${GITHUB_OUTPUT}"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
           echo "tag=${release_tag}" >> "${GITHUB_OUTPUT}"
           echo "Resolved LibreWinForms package version: ${version}"
           echo "Resolved LibreWPF bridge package version: ${bridge_version}"
@@ -274,15 +278,69 @@ jobs:
             artifacts/packages/Release/NonShipping/NuGet.config
           if-no-files-found: error
 
+  publish:
+    name: Publish validated preview
+    needs: preview
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish) || startsWith(github.ref, 'refs/tags/librewinforms-v') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: nuget-org
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      LIBREWINFORMS_DEV_PACKAGE_VERSION: ${{ needs.preview.outputs.version }}
+
+    steps:
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+
+      - name: Download validated preview packages
+        uses: actions/download-artifact@v4
+        with:
+          name: librewinforms-packages-${{ needs.preview.outputs.version }}
+          path: artifacts/packages/Release/NonShipping
+
+      - name: Authenticate with NuGet.org Trusted Publishing (OIDC)
+        id: nuget_login
+        continue-on-error: true
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER || 'wieslawsoltes' }}
+
+      - name: Resolve NuGet publish API key
+        id: nuget_auth
+        shell: bash
+        env:
+          OIDC_API_KEY: ${{ steps.nuget_login.outputs.NUGET_API_KEY }}
+          FALLBACK_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${OIDC_API_KEY}" ]]; then
+            echo "Using short-lived NuGet.org Trusted Publishing (OIDC) API key."
+            echo "::add-mask::${OIDC_API_KEY}"
+            echo "api_key=${OIDC_API_KEY}" >> "${GITHUB_OUTPUT}"
+          elif [[ -n "${FALLBACK_API_KEY}" ]]; then
+            echo "NuGet.org Trusted Publishing policy not yet active; falling back to NUGET_API_KEY secret."
+            echo "api_key=${FALLBACK_API_KEY}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "NuGet.org OIDC login failed and fallback NUGET_API_KEY secret is not configured. Configure Trusted Publishing on nuget.org for environment 'nuget-org' and workflow 'librewinforms-release.yml'." >&2
+            exit 1
+          fi
+
       - name: Publish to NuGet.org
-        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish) || startsWith(github.ref, 'refs/tags/librewinforms-v') }}
-        run: dotnet nuget push artifacts/packages/Release/NonShipping/*.nupkg --api-key "${{ secrets.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+        shell: bash
+        env:
+          NUGET_PUSH_API_KEY: ${{ steps.nuget_auth.outputs.api_key }}
+        run: |
+          set -euo pipefail
+          dotnet nuget push artifacts/packages/Release/NonShipping/*.nupkg --api-key "${NUGET_PUSH_API_KEY}" --source https://api.nuget.org/v3/index.json --skip-duplicate
 
       - name: Create GitHub Release
-        if: ${{ steps.release.outputs.tag != '' && (inputs.publish || startsWith(github.ref, 'refs/tags/librewinforms-v')) }}
+        if: ${{ needs.preview.outputs.tag != '' && (inputs.publish || startsWith(github.ref, 'refs/tags/librewinforms-v')) }}
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_TAG: ${{ needs.preview.outputs.tag }}
         run: |
           gh release create "${RELEASE_TAG}" \
             artifacts/packages/Release/NonShipping/*.nupkg \

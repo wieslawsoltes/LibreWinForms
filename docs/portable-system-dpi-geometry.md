@@ -19,11 +19,12 @@ per-window events, source ordering and size changes remain separate.
 
 `LibreMonitor.NativeCoordinateScale` declares device pixels per native desktop
 coordinate unit. It is not inferred from content DPI or a video-mode/work-area
-ratio. The actual GLFW Win32/X11 provider declares pixel desktop units. GLFW Cocoa
-uses its backing-coordinate measurement. Unknown providers, including undeclared
-Wayland desktop positioning, leave this capability unavailable; source Screen
-conversion rejects missing or invalid metadata. Existing record constructors are
-unchanged, but custom monitor services using Screen must supply this declaration.
+ratio. The actual GLFW Win32, X11, and Wayland providers declare pixel desktop
+units (`1.0`, matching GLFW's physical video-mode and workarea extents). GLFW
+Cocoa uses its backing-coordinate measurement. Unknown or null providers leave
+this capability unavailable; source Screen conversion rejects missing or invalid
+metadata. Existing record constructors are unchanged, but custom monitor
+services using Screen must supply this declaration.
 
 Full monitor bounds and working area are distinct. The GLFW adapter reads monitor
 position and current video-mode extent for full bounds, and the work-area query

@@ -179,28 +179,51 @@ public sealed class SilkMonitorService : ILibreMonitorService
         return 1.0;
     }
 
+    internal static double? ResolveGlfwPlatformNativeCoordinateScale(
+        int platform,
+        Func<double?> getContentScale)
+    {
+        ArgumentNullException.ThrowIfNull(getContentScale);
+
+        return platform switch
+        {
+            // GLFW Win32, X11, and Wayland video-mode/workarea extents are reported
+            // in physical mode pixels (1 device pixel per native coordinate unit).
+            0x00060001 or 0x00060003 or 0x00060004 => 1d,
+            // Cocoa's content-scale query measures NSScreen points through
+            // convertRectToBacking, so it also declares desktop pixel units.
+            0x00060002 => getContentScale(),
+            _ => null // Unknown/null GLFW platform does not declare desktop units.
+        };
+    }
+
     private static unsafe double? TryGetGlfwNativeCoordinateScale(IMonitor monitor)
     {
         Glfw glfw = GlfwProvider.GLFW.Value;
         if (glfw.Context.TryGetProcAddress("glfwGetPlatform", out nint address) && address != 0)
         {
             int platform = ((delegate* unmanaged[Cdecl]<int>)address)();
-            return platform switch
-            {
-                0x00060001 or 0x00060004 => 1d, // GLFW_PLATFORM_WIN32 / X11
-                // Cocoa's content-scale query measures NSScreen points through
-                // convertRectToBacking, so it also declares desktop pixel units.
-                0x00060002 => TryGetGlfwMonitorContentScale(monitor),
-                _ => null // Wayland/unknown desktop positioning is not declared.
-            };
+            return ResolveGlfwPlatformNativeCoordinateScale(
+                platform,
+                () => TryGetGlfwMonitorContentScale(monitor));
         }
 
         // Older GLFW has no platform query. Require an actual native provider
-        // handle; the host OS alone does not establish X11 rather than Wayland.
-        if (OperatingSystem.IsLinux()
-            && glfw.Context.TryGetProcAddress("glfwGetX11Display", out address) && address != 0
-            && ((delegate* unmanaged[Cdecl]<nint>)address)() != 0)
-            return 1d;
+        // handle; the host OS alone does not establish the active backend.
+        if (OperatingSystem.IsLinux())
+        {
+            if (glfw.Context.TryGetProcAddress("glfwGetX11Display", out address) && address != 0
+                && ((delegate* unmanaged[Cdecl]<nint>)address)() != 0)
+            {
+                return 1d;
+            }
+
+            if (glfw.Context.TryGetProcAddress("glfwGetWaylandDisplay", out address) && address != 0
+                && ((delegate* unmanaged[Cdecl]<nint>)address)() != 0)
+            {
+                return 1d;
+            }
+        }
 
         Silk.NET.GLFW.Monitor** monitors = glfw.GetMonitors(out int count);
         if (monitors is null || monitor.Index < 0 || monitor.Index >= count)

@@ -1,8 +1,12 @@
 ﻿// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+#if LIBREWINFORMS_PORTABLE
+using LibreWinForms.Platform;
+#else
 using System.Private.Windows.Ole;
 using System.Runtime.InteropServices;
+#endif
 
 namespace System.Windows.Forms;
 
@@ -160,7 +164,22 @@ internal class ToolStripDropTargetManager : IDropTarget
     /// </summary>
     private void SetAcceptDrops(bool accept)
     {
-        if (!accept || !_owner.IsHandleCreated)
+        if (!_owner.IsHandleCreated)
+        {
+            return;
+        }
+
+#if LIBREWINFORMS_PORTABLE
+        try
+        {
+            LibrePlatform.Current.DragDrop.SetTargetEnabled(_owner.PortableHandle, accept);
+        }
+        catch (Exception e)
+        {
+            throw new InvalidOperationException(SR.DragDropRegFailed, e);
+        }
+#else
+        if (!accept)
         {
             return;
         }
@@ -183,6 +202,7 @@ internal class ToolStripDropTargetManager : IDropTarget
         {
             throw new InvalidOperationException(SR.DragDropRegFailed, e);
         }
+#endif
     }
 
     /// <summary>
@@ -196,12 +216,14 @@ internal class ToolStripDropTargetManager : IDropTarget
             // tell the last drag target you've left
             if (_lastDropTarget is not null)
             {
+#if !LIBREWINFORMS_PORTABLE
                 // tell the drag image manager you've left
                 if (e.DropImageType > DropImageType.Invalid)
                 {
                     DragDropHelper.ClearDropDescription(((IDragEvent)e).DataObject);
                     DragDropHelper.DragLeave();
                 }
+#endif
 
                 OnDragLeave(EventArgs.Empty);
             }
@@ -220,12 +242,14 @@ internal class ToolStripDropTargetManager : IDropTarget
                 // tell the next drag target you've entered
                 OnDragEnter(dragEnterArgs);
 
+#if !LIBREWINFORMS_PORTABLE
                 // tell the drag image manager you've entered
                 if (dragEnterArgs.DropImageType > DropImageType.Invalid && _owner is ToolStrip toolStrip && toolStrip.IsHandleCreated)
                 {
                     DragDropHelper.SetDropDescription(dragEnterArgs);
                     DragDropHelper.DragEnter(toolStrip.HWND, dragEnterArgs);
                 }
+#endif
             }
         }
     }

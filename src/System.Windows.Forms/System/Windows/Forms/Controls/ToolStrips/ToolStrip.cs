@@ -707,6 +707,8 @@ public partial class ToolStrip : ScrollableControl, IArrangedElement, ISupportTo
         }
     }
 
+    internal ToolStripDropTargetManager? ExistingDropTargetManager => _dropTargetManager;
+
     /// <summary>
     ///  Just here so we can add the default value attribute
     /// </summary>

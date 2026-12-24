@@ -12,15 +12,16 @@ public unsafe partial class Control
     private const DragDropEffects PortableValidDragDropEffects =
         DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link | DragDropEffects.Scroll;
 
-    private DragDropEffects DoPortableDragDrop(
+    internal DragDropEffects DoPortableDragDrop(
         DataObject dataObject,
         DragDropEffects allowedEffects,
         Bitmap? dragImage,
         Point cursorOffset,
-        bool useDefaultDragImage)
+        bool useDefaultDragImage,
+        ISupportOleDropSource? dropSource = null)
     {
         PortableDragDropSession session = new(
-            this,
+            dropSource ?? this,
             dataObject,
             allowedEffects,
             dragImage,
@@ -61,7 +62,7 @@ public unsafe partial class Control
     }
 
     private sealed class PortableDragDropSession(
-        Control source,
+        ISupportOleDropSource source,
         DataObject dataObject,
         DragDropEffects allowedEffects,
         Bitmap? dragImage,
@@ -110,7 +111,15 @@ public unsafe partial class Control
             }
 
             DragEventArgs args = CreateArgs(keyState, screenPosition, effect);
-            target.OnDragEnter(args);
+            if (target is ToolStrip { ExistingDropTargetManager: { } dropTargetManager })
+            {
+                dropTargetManager.OnDragEnter(args);
+            }
+            else
+            {
+                target.OnDragEnter(args);
+            }
+
             return new LibreDragTransition(
                 target._window.PortableHandle,
                 ToLibreDragDropEffects(Normalize(args.Effect)));
@@ -129,12 +138,30 @@ public unsafe partial class Control
             }
 
             DragEventArgs args = CreateArgs(keyState, screenPosition, effect);
-            target.OnDragOver(args);
+            if (target is ToolStrip { ExistingDropTargetManager: { } dropTargetManager })
+            {
+                dropTargetManager.OnDragOver(args);
+            }
+            else
+            {
+                target.OnDragOver(args);
+            }
+
             return ToLibreDragDropEffects(Normalize(args.Effect));
         }
 
         public void Leave(LibreHandle target)
-            => ResolveTarget(target)?.OnDragLeave(EventArgs.Empty);
+        {
+            Control? resolved = ResolveTarget(target);
+            if (resolved is ToolStrip { ExistingDropTargetManager: { } dropTargetManager })
+            {
+                dropTargetManager.OnDragLeave(EventArgs.Empty);
+            }
+            else
+            {
+                resolved?.OnDragLeave(EventArgs.Empty);
+            }
+        }
 
         public LibreDragDropEffects Drop(
             LibreHandle targetHandle,
@@ -149,7 +176,15 @@ public unsafe partial class Control
             }
 
             DragEventArgs args = CreateArgs(keyState, screenPosition, effect);
-            target.OnDragDrop(args);
+            if (target is ToolStrip { ExistingDropTargetManager: { } dropTargetManager })
+            {
+                dropTargetManager.OnDragDrop(args);
+            }
+            else
+            {
+                target.OnDragDrop(args);
+            }
+
             return ToLibreDragDropEffects(Normalize(args.Effect));
         }
 
@@ -187,10 +222,13 @@ public unsafe partial class Control
         private DragDropEffects Normalize(DragDropEffects effect)
             => effect & allowedEffects & PortableValidDragDropEffects;
 
+        private static bool AcceptsPortableDrops(Control target)
+            => target.AllowDrop || target is ToolStrip { ExistingDropTargetManager: not null };
+
         private static Control? ResolveAllowedTarget(LibreHandle handle)
         {
             Control? target = ResolveTarget(handle);
-            while (target is not null && !target.AllowDrop)
+            while (target is not null && !AcceptsPortableDrops(target))
             {
                 target = target.ParentInternal;
             }
@@ -201,7 +239,7 @@ public unsafe partial class Control
         private static Control? ResolveActiveTarget(LibreHandle handle)
         {
             Control? target = ResolveTarget(handle);
-            return target?.AllowDrop == true ? target : null;
+            return target is not null && AcceptsPortableDrops(target) ? target : null;
         }
 
         private static Control? HitTestForm(Form form, Point screenPoint)
@@ -231,7 +269,7 @@ public unsafe partial class Control
                 current = child;
             }
 
-            while (!current.AllowDrop)
+            while (!AcceptsPortableDrops(current))
             {
                 if (current.ParentInternal is not { } parent)
                 {
