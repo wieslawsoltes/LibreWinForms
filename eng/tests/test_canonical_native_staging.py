@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 
 
 ROOT = Path(__file__).resolve().parents[2]
-HELPER_COMMIT = "a181a056c271912667aa14b4a8eccbbc0fe234a1"
+HELPER_COMMIT = "199c3a248eacbec1a7566d4a6f756ed2cb860236"
 
 
 def drawing_package_ids():

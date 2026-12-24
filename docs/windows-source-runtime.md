@@ -33,7 +33,7 @@ These controls do not qualify a new producer, native rendering, packages or
 original application pixels. The existing ProGPU pin remains unchanged.
 
 CI and Release stage through immutable LibreWPF helper commit
-`a181a056c271912667aa14b4a8eccbbc0fe234a1`. The seven arguments retain the original
+`199c3a248eacbec1a7566d4a6f756ed2cb860236`. The seven arguments retain the original
 ProGPU commit, native, optional DX12 and Xlib destinations and add the Windows
 destination, the exact producer source root and the Dawn companion destination.
 The helper verifies committed

@@ -48,7 +48,7 @@ jobs:
     env:
       ProGpuIncludeDawnSystemWarp: "true"
       ProGpuDawnSystemWarpPayloadRoot: ${{ github.workspace }}/external/ProGPU/artifacts/progpu-dawn-system-warp/package
-      LIBREWINFORMS_NATIVE_STAGING_WPF_COMMIT: a181a056c271912667aa14b4a8eccbbc0fe234a1
+      LIBREWINFORMS_NATIVE_STAGING_WPF_COMMIT: 199c3a248eacbec1a7566d4a6f756ed2cb860236
 
     steps:
       - name: Checkout
