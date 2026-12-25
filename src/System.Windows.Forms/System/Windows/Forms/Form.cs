@@ -3969,6 +3969,12 @@ public partial class Form : ContainerControl
     [Obsolete("This method has been deprecated. Use the AutoScaleDimensions property instead.  https://go.microsoft.com/fwlink/?linkid=14202")]
     public static SizeF GetAutoScaleSize(Font font)
     {
+        const string magicString = "The quick brown fox jumped over the lazy dog.";
+#if LIBREWINFORMS_PORTABLE
+        // There is no screen HDC to measure with, and Font.Height is always for 96 DPI.
+        Size textSize = TextRenderer.MeasureText(magicString, font, TextRenderer.MaxSize, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+        return new SizeF((float)(textSize.Width / 44.549996948242189), GetFontHeightForTarget(font));
+#else
         float height = font.Height;
         float width = 9.0f;
 
@@ -3976,7 +3982,6 @@ public partial class Form : ContainerControl
         {
             // Get the screen HDC
             using Graphics graphics = Graphics.FromHwnd(0);
-            string magicString = "The quick brown fox jumped over the lazy dog.";
             double magicNumber = 44.549996948242189; // chosen for compatibility with older versions of windows forms, but approximately magicString.Length
             float stringWidth = graphics.MeasureString(magicString, font).Width;
             width = (float)(stringWidth / magicNumber);
@@ -3989,6 +3994,7 @@ public partial class Form : ContainerControl
         }
 
         return new SizeF(width, height);
+#endif
     }
 
     private void CallShownEvent()
