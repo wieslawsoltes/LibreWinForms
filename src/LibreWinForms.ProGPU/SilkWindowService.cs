@@ -288,6 +288,9 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
     private NativePointerInput? _nativePointerInput;
     private NativeCharacterSequence? _characters;
     private GlfwCharacterInput? _characterInput;
+    private TextCoreTextInput? _textCoreInput;
+    // The input method took a key on X11: the text the window makes of it is not typed.
+    private bool _isKeyTakenByTextCore;
     private volatile WgpuContext? _wgpuContext;
     private Compositor? _compositor;
     private WgpuContext? _unpublishedContext;
@@ -776,9 +779,17 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
         VerifyAccess();
         _modalLifetime.BeforeShow();
         if (_popupAdmission is not null)
+        {
             _popupAdmission.Show();
+        }
         else
+        {
             _window.IsVisible = true;
+            // A Wayland compositor maps a surface only once it has a frame, and sends no expose or resize to
+            // ask for one: without this first paint the window never appears, never gets the keyboard focus,
+            // and so nothing in it ever asks for a paint.
+            RequestPaint(dirtyRectangle: null);
+        }
     }
 
     public void Hide()
@@ -904,6 +915,7 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
         // cleanup operation or a user callback fails.
         Release(() => _service.Unregister(this));
         Release(() => _dispatcher.Unregister(this));
+        Release(() => { _textCoreInput?.Dispose(); _textCoreInput = null; });
         // Hide without destroying a surface that failed GPU cleanup may still own.
         Release(_modalLifetime.Retire);
         // Logical source teardown is complete, but the native view can still be
@@ -1383,6 +1395,9 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
         _window.DoUpdate();
         if (_disposed)
             return;
+        _textCoreInput?.Update();
+        if (_disposed)
+            return;
         if ((_paintQueued || _presentationQueued) && Visible)
         {
             _window.DoRender();
@@ -1679,6 +1694,15 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
         {
             _characterInput = new GlfwCharacterInput(new GlfwCharacterCallbacks(characterWindow), characterWindow,
                 _characters, this, Timestamp);
+        }
+
+        if (_popupAdmission is null)
+        {
+            // Connected before the window maps: sway tells a text-input only about a surface that gains the focus.
+            _textCoreInput = TextCoreTextInput.TryCreate(_window, _events,
+                text => EmitInput(LibreInputEventKind.TextInput, text: text),
+                () => ((INativePointerTarget)this).NativePointScale);
+            _textCoreInput?.Attach();
         }
 
         ApplyCursor();
@@ -1978,12 +2002,31 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
     private void OnKeyDown(IKeyboard keyboard, Key key, int scanCode)
     {
         _ = scanCode;
-        EmitInput(LibreInputEventKind.KeyDown, key: MapKey(key), modifiers: ReadModifiers(keyboard));
+        LibreKey libreKey = MapKey(key);
+        LibreInputModifiers modifiers = ReadModifiers(keyboard);
+        if (_textCoreInput is { ForwardsKeys: true } textCore)
+        {
+            // X11 only: the input method sees the key first, and a key it takes is not the window's.
+            _characters?.Flush();
+            _isKeyTakenByTextCore = textCore.ProcessKey(libreKey,
+                (modifiers & LibreInputModifiers.Shift) != 0, (modifiers & LibreInputModifiers.Control) != 0);
+            if (_isKeyTakenByTextCore)
+                return;
+        }
+
+        EmitInput(LibreInputEventKind.KeyDown, key: libreKey, modifiers: modifiers);
     }
 
     private void OnKeyUp(IKeyboard keyboard, Key key, int scanCode)
     {
         _ = scanCode;
+        if (_isKeyTakenByTextCore)
+        {
+            // The text of a taken key is still queued: drop it before the flag goes.
+            _characters?.Flush();
+            _isKeyTakenByTextCore = false;
+        }
+
         EmitInput(LibreInputEventKind.KeyUp, key: MapKey(key), modifiers: ReadModifiers(keyboard));
     }
 
@@ -2144,6 +2187,8 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
     {
         // The sequence has already retired its pending generation. Do not
         // recursively flush a character produced by a nested application callback.
+        if (_isKeyTakenByTextCore && input.Kind is LibreInputEventKind.TextInput or LibreInputEventKind.SystemTextInput)
+            return;
         if (!_disposed && _enabled && !_service.RecordDragInput(this, input))
             _events.Input(input);
     }
