@@ -455,7 +455,11 @@ public sealed partial class Application
     ///  Gets the path for the executable file that started the application.
     /// </summary>
     public static string ExecutablePath =>
+#if LIBREWINFORMS_PORTABLE
+        s_executablePath ??= Environment.ProcessPath ?? string.Empty;
+#else
         s_executablePath ??= PInvoke.GetModuleFileNameLongPath(HINSTANCE.Null);
+#endif
 
     /// <summary>
     ///  Gets the current <see cref="HighDpiMode"/> mode for the process.
