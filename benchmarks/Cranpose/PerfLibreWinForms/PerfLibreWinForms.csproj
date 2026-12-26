@@ -1,4 +1,4 @@
-<Project Sdk="LibreWinForms.Sdk/0.1.0-preview.73">
+<Project Sdk="LibreWinForms.Sdk/0.1.0-preview.74">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework Condition="'$(TargetFramework)' == ''">net11.0</TargetFramework>
