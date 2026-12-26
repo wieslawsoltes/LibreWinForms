@@ -278,11 +278,19 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
     private readonly bool _scaleOnDpiChange;
     private readonly bool _inputTransparent;
     private readonly ContainerVisual _paintRoot = new();
-    private readonly DrawingVisual _fallbackPaintVisual = new();
-    private readonly DrawingVisual _transientPaintVisual = new();
+    private readonly ProGpuRetainedPaintLayerVisual _fallbackPaintVisual = new();
+    private readonly ProGpuRetainedPaintLayerVisual _transientPaintVisual = new();
     private readonly ContainerVisual _adornerRoot = new();
-    private readonly DrawingVisual _reversiblePaintVisual = new();
-    private readonly Dictionary<LibreHandle, DrawingVisual> _paintLayers = [];
+    private readonly ProGpuRetainedPaintLayerVisual _reversiblePaintVisual = new();
+    private readonly Dictionary<LibreHandle, ProGpuRetainedPaintLayerVisual> _paintLayers = [];
+    private readonly List<Visual> _orderedPaintLayersScratch = [];
+    private readonly HashSet<LibreHandle> _visitedPaintLayersScratch = [];
+    private readonly List<LibreHandle> _stalePaintLayersScratch = [];
+    private readonly List<LibreRectangle> _dirtyRectangles = new(4);
+    private readonly List<LibreRectangle> _frameDirtyRectanglesScratch = new(4);
+    private readonly List<global::ProGPU.Scene.Rect> _frameDamageRectsScratch = new(4);
+    private long _lastPresentedAdornerVersion = -1;
+    private bool _forceFullRetainedRedraw = true;
     private readonly ProGpuAdornerStore _adorners;
     private IInputContext? _input;
     private NativePointerInput? _nativePointerInput;
@@ -931,9 +939,13 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
         _controller.Dispose();
         // PaintRequested may retire the window while its Graphics/frame still
         // records into these visuals. Clear only after that scope completes.
-        foreach (DrawingVisual visual in _paintLayers.Values)
+        foreach (ProGpuRetainedPaintLayerVisual visual in _paintLayers.Values)
             visual.Context.Clear();
         _paintLayers.Clear();
+        _orderedPaintLayersScratch.Clear();
+        _visitedPaintLayersScratch.Clear();
+        _stalePaintLayersScratch.Clear();
+        _forceFullRetainedRedraw = true;
         _adorners.Clear();
         _fallbackPaintVisual.Context.Clear();
         _transientPaintVisual.Context.Clear();
@@ -969,17 +981,63 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
     internal void RequestPaint(LibreRectangle? dirtyRectangle)
     {
         VerifyAccess();
-        if (_paintQueued && _dirtyRectangle is { } existing && dirtyRectangle is { } added)
+        if (dirtyRectangle is { } added)
         {
-            _dirtyRectangle = Union(existing, added);
+            if (!_paintQueued)
+            {
+                _dirtyRectangle = added;
+                _dirtyRectangles.Clear();
+                _dirtyRectangles.Add(added);
+            }
+            else if (_dirtyRectangle is { } existing)
+            {
+                _dirtyRectangle = Union(existing, added);
+                AddDisjointDirtyRectangle(_dirtyRectangles, added);
+            }
+            else
+            {
+                _dirtyRectangles.Clear();
+            }
         }
         else
         {
-            _dirtyRectangle = dirtyRectangle;
+            _dirtyRectangle = null;
+            _dirtyRectangles.Clear();
         }
 
         _paintQueued = true;
         _dispatcher.Wake();
+    }
+
+    private static void AddDisjointDirtyRectangle(List<LibreRectangle> list, LibreRectangle added)
+    {
+        if (list.Count == 0 || added.Width <= 0 || added.Height <= 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < list.Count; i++)
+        {
+            LibreRectangle existing = list[i];
+            if (existing.X <= added.Right + 2 &&
+                added.X <= existing.Right + 2 &&
+                existing.Y <= added.Bottom + 2 &&
+                added.Y <= existing.Bottom + 2)
+            {
+                list[i] = Union(existing, added);
+                return;
+            }
+        }
+
+        if (list.Count < 4)
+        {
+            list.Add(added);
+        }
+        else
+        {
+            int last = list.Count - 1;
+            list[last] = Union(list[last], added);
+        }
     }
 
     internal void UpdateReversibleDrawing(
@@ -1007,6 +1065,7 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
 
         _reversiblePaintVisual.Size = new Vector2(windowBounds.Width, windowBounds.Height);
         _reversiblePaintVisual.Invalidate();
+        _forceFullRetainedRedraw = true;
         _presentationQueued = true;
         _dispatcher.Wake();
     }
@@ -1345,6 +1404,7 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
 
             _transientPaintVisual.Context.Append(recording);
             _transientPaintVisual.Invalidate();
+            _forceFullRetainedRedraw = true;
             _presentationQueued = true;
             _dispatcher.Wake();
         }
@@ -1822,13 +1882,31 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
         _paintQueued = false;
         _presentationQueued = false;
         LibreRectangle surfaceBounds = GetSurfaceBounds();
+        _frameDamageRectsScratch.Clear();
+        _frameDirtyRectanglesScratch.Clear();
+        bool forceFullRedraw = _forceFullRetainedRedraw || dpiChanged || _adornerRoot.ChangeVersion != _lastPresentedAdornerVersion;
         if (repaint)
         {
             // A retained command contains its converted glyph size. A different
             // target resolution invalidates every layer, even on a partial paint.
             LibreRectangle dirty = dpiChanged ? surfaceBounds : _dirtyRectangle ?? surfaceBounds;
+            if (!dpiChanged && _dirtyRectangle.HasValue && _dirtyRectangles.Count > 0)
+            {
+                for (int i = 0; i < _dirtyRectangles.Count; i++)
+                {
+                    _frameDirtyRectanglesScratch.Add(_dirtyRectangles[i]);
+                }
+            }
+
             _dirtyRectangle = null;
-            _transientPaintVisual.Context.Clear();
+            _dirtyRectangles.Clear();
+            if (_transientPaintVisual.Context.Commands.Count != 0)
+            {
+                _transientPaintVisual.Context.Clear();
+                _transientPaintVisual.Invalidate();
+                forceFullRedraw = true;
+            }
+
             using (WgpuContext.PushCurrent(context))
             {
                 ProGpuRetainedPaintFrame frame = new(
@@ -1838,8 +1916,12 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
                     _adornerRoot,
                     _reversiblePaintVisual,
                     _paintLayers,
+                    _orderedPaintLayersScratch,
+                    _visitedPaintLayersScratch,
+                    _stalePaintLayersScratch,
                     surfaceBounds,
                     dirty,
+                    _frameDirtyRectanglesScratch.Count > 0 ? _frameDirtyRectanglesScratch : null,
                     targetDpi,
                     resolution.RasterScale);
                 Exception? paintFailure = null;
@@ -1862,7 +1944,35 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
                     return;
                 _lastPaintDpi = targetDpi;
                 _lastPaintRasterDpiScale = resolution.RasterScale;
+                if (frame.RequiresFullRedraw ||
+                    (_frameDirtyRectanglesScratch.Count == 0 &&
+                     dirty.X <= surfaceBounds.X &&
+                     dirty.Y <= surfaceBounds.Y &&
+                     dirty.Right >= surfaceBounds.Right &&
+                     dirty.Bottom >= surfaceBounds.Bottom))
+                {
+                    forceFullRedraw = true;
+                }
+                else if (!forceFullRedraw)
+                {
+                    if (_frameDirtyRectanglesScratch.Count > 0)
+                    {
+                        for (int i = 0; i < _frameDirtyRectanglesScratch.Count; i++)
+                        {
+                            LibreRectangle r = _frameDirtyRectanglesScratch[i];
+                            _frameDamageRectsScratch.Add(new global::ProGPU.Scene.Rect(r.X, r.Y, r.Width, r.Height));
+                        }
+                    }
+                    else
+                    {
+                        _frameDamageRectsScratch.Add(new global::ProGPU.Scene.Rect(dirty.X, dirty.Y, dirty.Width, dirty.Height));
+                    }
+                }
             }
+        }
+        else
+        {
+            forceFullRedraw = true;
         }
 
         if (!OwnsRenderResources(context, compositor))
@@ -1871,32 +1981,42 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
         // prepared for the old target lattice on a newly scaled target.
         if (DrawingResolution != resolution)
         {
+            _forceFullRetainedRedraw = true;
             RequestPaint(GetSurfaceBounds());
             return;
         }
 
         _paintRoot.Size = new Vector2(surfaceBounds.Width, surfaceBounds.Height);
         _adornerRoot.Size = new Vector2(surfaceBounds.Width, surfaceBounds.Height);
-        _paintRoot.Invalidate();
-        PresentFrame(context, compositor, surfaceBounds, resolution.RasterScale);
+        ReadOnlySpan<global::ProGPU.Scene.Rect> damageRects = forceFullRedraw
+            ? ReadOnlySpan<global::ProGPU.Scene.Rect>.Empty
+            : System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_frameDamageRectsScratch);
+        if (PresentFrame(context, compositor, surfaceBounds, resolution.RasterScale, damageRects, forceFullRedraw))
+        {
+            _forceFullRetainedRedraw = false;
+            _lastPresentedAdornerVersion = _adornerRoot.ChangeVersion;
+        }
     }
 
     private bool OwnsRenderResources(WgpuContext context, Compositor compositor)
         => !_disposed && ReferenceEquals(_wgpuContext, context) && ReferenceEquals(_compositor, compositor);
 
-    private unsafe void PresentFrame(
+    private unsafe bool PresentFrame(
         WgpuContext context,
         Compositor compositor,
         LibreRectangle surfaceBounds,
-        float dpiScale)
+        float dpiScale,
+        ReadOnlySpan<global::ProGPU.Scene.Rect> damageRects,
+        bool forceFullRedraw)
     {
         Vector2D<int> framebufferSize = _window.FramebufferSize;
         uint framebufferWidth = checked((uint)Math.Max(1, framebufferSize.X));
         uint framebufferHeight = checked((uint)Math.Max(1, framebufferSize.Y));
         if (!context.TryReconfigureIfNeeded(framebufferWidth, framebufferHeight) || context.Surface is null)
         {
+            _forceFullRetainedRedraw = true;
             RequestPaint(surfaceBounds);
-            return;
+            return false;
         }
 
         SurfaceTexture surfaceTexture = default;
@@ -1907,14 +2027,15 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
             if (surfaceTexture.Status is SurfaceGetCurrentTextureStatus.Outdated or SurfaceGetCurrentTextureStatus.Lost)
             {
                 context.TryConfigureSwapChain(framebufferWidth, framebufferHeight, refreshCapabilities: true);
+                _forceFullRetainedRedraw = true;
                 RequestPaint(surfaceBounds);
-                return;
+                return false;
             }
 
             if (surfaceTexture.Status == SurfaceGetCurrentTextureStatus.Timeout)
             {
                 RequestPaint(surfaceBounds);
-                return;
+                return false;
             }
 
             if (surfaceTexture.Status != SurfaceGetCurrentTextureStatus.Success)
@@ -1933,15 +2054,19 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
                 Aspect = TextureAspect.All,
             };
             targetView = context.Api.TextureCreateView(surfaceTexture.Texture, &viewDescriptor);
-            compositor.RenderScene(
+            compositor.RenderSceneRetained(
                 _paintRoot,
                 checked((uint)surfaceBounds.Width),
                 checked((uint)surfaceBounds.Height),
                 framebufferWidth,
                 framebufferHeight,
+                global::ProGPU.Scene.RenderTargetViewport.Full(framebufferWidth, framebufferHeight),
                 dpiScale,
-                targetView);
+                targetView,
+                damageRects,
+                forceFullRedraw);
             context.Api.SurfacePresent(context.Surface);
+            return true;
         }
         finally
         {
