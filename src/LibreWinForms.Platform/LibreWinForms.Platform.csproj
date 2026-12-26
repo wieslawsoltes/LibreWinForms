@@ -11,10 +11,21 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(LibreWinFormsUseProGpuSystemDrawing)' != 'false'">
+    <DefineConstants>$(DefineConstants);LIBREWINFORMS_PROGPU_SYSTEM_DRAWING</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(LibreWinFormsUseProGpuSystemDrawing)' == 'false'">
+    <LibreWinFormsPortableAssembly>true</LibreWinFormsPortableAssembly>
+  </PropertyGroup>
+
   <ItemGroup>
     <Compile Remove="tests\**\*.cs" />
     <None Remove="tests\**\*" />
-    <ProjectReference Include="$(LibreWinFormsDrawingRoot)System.Drawing.Common\System.Drawing.Common.csproj" />
+    <ProjectReference Include="$(LibreWinFormsDrawingRoot)System.Drawing.Common\System.Drawing.Common.csproj"
+                      Condition="'$(LibreWinFormsUseProGpuSystemDrawing)' != 'false'" />
+    <PackageReference Include="System.Drawing.Common"
+                      Condition="'$(LibreWinFormsUseProGpuSystemDrawing)' == 'false'" />
   </ItemGroup>
 
 </Project>

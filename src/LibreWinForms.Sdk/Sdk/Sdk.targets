@@ -10,7 +10,8 @@
     <LibreWinFormsUseSystemWindowsForms Condition="'$(LibreWinFormsUseSystemWindowsForms)' == ''">false</LibreWinFormsUseSystemWindowsForms>
     <LibreWinFormsGenerateApplicationBootstrap Condition="'$(LibreWinFormsGenerateApplicationBootstrap)' == '' And '$(LibreWinFormsUseSystemWindowsForms)' == 'true'">true</LibreWinFormsGenerateApplicationBootstrap>
     <LibreWinFormsGenerateApplicationBootstrap Condition="'$(LibreWinFormsGenerateApplicationBootstrap)' == ''">false</LibreWinFormsGenerateApplicationBootstrap>
-    <LibreWinFormsUseProGpuSystemDrawing>true</LibreWinFormsUseProGpuSystemDrawing>
+    <LibreWinFormsUseProGpuSystemDrawing Condition="'$(LibreWinFormsPlatform)' != 'FerroUI'">true</LibreWinFormsUseProGpuSystemDrawing>
+    <LibreWinFormsUseProGpuSystemDrawing Condition="'$(LibreWinFormsPlatform)' == 'FerroUI' And '$(LibreWinFormsUseProGpuSystemDrawing)' == ''">true</LibreWinFormsUseProGpuSystemDrawing>
     <MicrosoftNETCoreAppRefPackageVersion></MicrosoftNETCoreAppRefPackageVersion>
     <UseWindowsForms Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == 'true'">false</UseWindowsForms>
     <!-- Select before Microsoft.NET.Sdk imports NuGet's restore target. Static

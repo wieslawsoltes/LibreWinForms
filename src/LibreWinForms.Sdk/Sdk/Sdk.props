@@ -8,7 +8,7 @@
     <LibreWinFormsSdkConsumerProject Condition="'$(LibreWinFormsSdkConsumerProject)' == ''">$(MSBuildProjectFullPath)</LibreWinFormsSdkConsumerProject>
     <LibreWinFormsUsePortableFrameworkReferences Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == ''">true</LibreWinFormsUsePortableFrameworkReferences>
     <LibreWinFormsUseCanonicalRuntime Condition="'$(LibreWinFormsUseCanonicalRuntime)' == ''">true</LibreWinFormsUseCanonicalRuntime>
-    <LibreWinFormsUseProGpuSystemDrawing>true</LibreWinFormsUseProGpuSystemDrawing>
+    <LibreWinFormsUseProGpuSystemDrawing Condition="'$(LibreWinFormsUseProGpuSystemDrawing)' == ''">true</LibreWinFormsUseProGpuSystemDrawing>
     <MicrosoftNETCoreAppRefPackageVersion></MicrosoftNETCoreAppRefPackageVersion>
     <!-- Keep the caller's absent/false/true choice until Sdk.targets has seen
          the project body. Sdk.targets disables the WindowsDesktop import before
@@ -23,6 +23,7 @@
     <LibreWinFormsCanonicalPackageVersion Condition="'$(LibreWinFormsCanonicalPackageVersion)' == ''">$(LibreWinFormsVersion)</LibreWinFormsCanonicalPackageVersion>
     <LibreWinFormsProGpuBackendPackageVersion Condition="'$(LibreWinFormsProGpuBackendPackageVersion)' == '' And '$(LibreWinFormsPackagedProGpuBackendVersion)' != ''">$(LibreWinFormsPackagedProGpuBackendVersion)</LibreWinFormsProGpuBackendPackageVersion>
     <LibreWinFormsProGpuBackendPackageVersion Condition="'$(LibreWinFormsProGpuBackendPackageVersion)' == ''">$(LibreWinFormsVersion)</LibreWinFormsProGpuBackendPackageVersion>
+    <LibreWinFormsFerroUiBackendPackageVersion Condition="'$(LibreWinFormsFerroUiBackendPackageVersion)' == ''">$(LibreWinFormsVersion)</LibreWinFormsFerroUiBackendPackageVersion>
     <LibreWinFormsSystemConfigurationConfigurationManagerVersion Condition="'$(LibreWinFormsSystemConfigurationConfigurationManagerVersion)' == ''">11.0.0-preview.5.26302.115</LibreWinFormsSystemConfigurationConfigurationManagerVersion>
     <LibreWinFormsSystemFormatsNrbfVersion Condition="'$(LibreWinFormsSystemFormatsNrbfVersion)' == ''">11.0.0-preview.5.26302.115</LibreWinFormsSystemFormatsNrbfVersion>
     <LibreWinFormsSystemIOPackagingVersion Condition="'$(LibreWinFormsSystemIOPackagingVersion)' == ''">11.0.0-preview.5.26302.115</LibreWinFormsSystemIOPackagingVersion>

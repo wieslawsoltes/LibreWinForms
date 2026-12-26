@@ -2,7 +2,9 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Drawing;
+#if LIBREWINFORMS_PROGPU_SYSTEM_DRAWING
 using ProGPU.SystemDrawing;
+#endif
 
 namespace LibreWinForms.Platform;
 
@@ -49,6 +51,7 @@ public interface ILibreTextRendererService
         LibreTextFormat format);
 }
 
+#if LIBREWINFORMS_PROGPU_SYSTEM_DRAWING
 /// <summary>Optional canonical GDI request transport; old services retain their original calls.</summary>
 public interface ILibreGdiTextRendererService : ILibreTextRendererService
 {
@@ -77,6 +80,7 @@ public interface ILibreGdiTextSnapshotLayoutService : ILibreGdiTextLayoutService
         Size layoutSize, LibreTextFormat format, DrawingGdiFontQuality requestedQuality,
         Func<DrawingTextSystemSettings?> capturePaintSettings);
 }
+#endif
 
 /// <summary>Optional exact font-owned device metrics for canonical font autoscaling.</summary>
 public interface ILibreFontAutoScaleMetrics

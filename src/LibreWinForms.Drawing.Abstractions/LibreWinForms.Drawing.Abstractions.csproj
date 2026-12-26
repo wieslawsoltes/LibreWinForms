@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>LibreWinForms.Drawing.Abstractions</AssemblyName>
+    <RootNamespace>LibreWinForms.Drawing.Abstractions</RootNamespace>
+    <Nullable>enable</Nullable>
+    <Deterministic>true</Deterministic>
+    <ProduceReferenceAssembly>true</ProduceReferenceAssembly>
+    <StrongNameKeyId>ECMA</StrongNameKeyId>
+    <LibreWinFormsPortableAssembly>true</LibreWinFormsPortableAssembly>
+    <IsPackable>true</IsPackable>
+    <PackageId>LibreWinForms.Drawing.Abstractions</PackageId>
+    <Description>Backend-agnostic 2D drawing command sink, bitmap, vector geometry, and text shaping contracts for LibreWinForms.</Description>
+    <PackageTags>librewinforms;drawing;abstractions;ferroui;progpu;cross-platform</PackageTags>
+  </PropertyGroup>
+
+</Project>
