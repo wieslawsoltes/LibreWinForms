@@ -291,6 +291,7 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
     private readonly List<global::ProGPU.Scene.Rect> _frameDamageRectsScratch = new(4);
     private long _lastPresentedAdornerVersion = -1;
     private bool _forceFullRetainedRedraw = true;
+    private bool _frameForceFullRedraw = true;
     private readonly ProGpuAdornerStore _adorners;
     private IInputContext? _input;
     private NativePointerInput? _nativePointerInput;
@@ -1988,26 +1989,18 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
 
         _paintRoot.Size = new Vector2(surfaceBounds.Width, surfaceBounds.Height);
         _adornerRoot.Size = new Vector2(surfaceBounds.Width, surfaceBounds.Height);
-        ReadOnlySpan<global::ProGPU.Scene.Rect> damageRects = forceFullRedraw
-            ? ReadOnlySpan<global::ProGPU.Scene.Rect>.Empty
-            : System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_frameDamageRectsScratch);
-        if (PresentFrame(context, compositor, surfaceBounds, resolution.RasterScale, damageRects, forceFullRedraw))
-        {
-            _forceFullRetainedRedraw = false;
-            _lastPresentedAdornerVersion = _adornerRoot.ChangeVersion;
-        }
+        _frameForceFullRedraw = forceFullRedraw;
+        PresentFrame(context, compositor, surfaceBounds, resolution.RasterScale);
     }
 
     private bool OwnsRenderResources(WgpuContext context, Compositor compositor)
         => !_disposed && ReferenceEquals(_wgpuContext, context) && ReferenceEquals(_compositor, compositor);
 
-    private unsafe bool PresentFrame(
+    private unsafe void PresentFrame(
         WgpuContext context,
         Compositor compositor,
         LibreRectangle surfaceBounds,
-        float dpiScale,
-        ReadOnlySpan<global::ProGPU.Scene.Rect> damageRects,
-        bool forceFullRedraw)
+        float dpiScale)
     {
         Vector2D<int> framebufferSize = _window.FramebufferSize;
         uint framebufferWidth = checked((uint)Math.Max(1, framebufferSize.X));
@@ -2016,7 +2009,7 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
         {
             _forceFullRetainedRedraw = true;
             RequestPaint(surfaceBounds);
-            return false;
+            return;
         }
 
         SurfaceTexture surfaceTexture = default;
@@ -2029,13 +2022,13 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
                 context.TryConfigureSwapChain(framebufferWidth, framebufferHeight, refreshCapabilities: true);
                 _forceFullRetainedRedraw = true;
                 RequestPaint(surfaceBounds);
-                return false;
+                return;
             }
 
             if (surfaceTexture.Status == SurfaceGetCurrentTextureStatus.Timeout)
             {
                 RequestPaint(surfaceBounds);
-                return false;
+                return;
             }
 
             if (surfaceTexture.Status != SurfaceGetCurrentTextureStatus.Success)
@@ -2054,6 +2047,9 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
                 Aspect = TextureAspect.All,
             };
             targetView = context.Api.TextureCreateView(surfaceTexture.Texture, &viewDescriptor);
+            ReadOnlySpan<global::ProGPU.Scene.Rect> damageRects = _frameForceFullRedraw
+                ? ReadOnlySpan<global::ProGPU.Scene.Rect>.Empty
+                : System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_frameDamageRectsScratch);
             compositor.RenderSceneRetained(
                 _paintRoot,
                 checked((uint)surfaceBounds.Width),
@@ -2064,9 +2060,10 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
                 dpiScale,
                 targetView,
                 damageRects,
-                forceFullRedraw);
+                _frameForceFullRedraw);
             context.Api.SurfacePresent(context.Surface);
-            return true;
+            _forceFullRetainedRedraw = false;
+            _lastPresentedAdornerVersion = _adornerRoot.ChangeVersion;
         }
         finally
         {
