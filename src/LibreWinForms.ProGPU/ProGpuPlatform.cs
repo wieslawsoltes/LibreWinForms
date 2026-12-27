@@ -63,7 +63,7 @@ public static class ProGpuPlatform
         ArgumentNullException.ThrowIfNull(nativeFonts);
         ArgumentNullException.ThrowIfNull(nativeGraphics);
         // Before anything starts GLFW, which reads XMODIFIERS once.
-        TextCoreTextInput.PrepareX11BeforeGlfw();
+        ProGpuDesktopTextInput.PrepareX11BeforeGlfw();
         ProGpuDispatcher dispatcher = new();
         ManagedLibreHandleRegistry handles = new();
         ProGpuTimerService timers = new(dispatcher);

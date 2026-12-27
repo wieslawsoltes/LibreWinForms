@@ -297,9 +297,9 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
     private NativePointerInput? _nativePointerInput;
     private NativeCharacterSequence? _characters;
     private GlfwCharacterInput? _characterInput;
-    private TextCoreTextInput? _textCoreInput;
+    private ProGpuDesktopTextInput? _desktopTextInput;
     // The input method took a key on X11: the text the window makes of it is not typed.
-    private bool _isKeyTakenByTextCore;
+    private bool _isKeyTakenByIme;
     private volatile WgpuContext? _wgpuContext;
     private Compositor? _compositor;
     private WgpuContext? _unpublishedContext;
@@ -924,7 +924,7 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
         // cleanup operation or a user callback fails.
         Release(() => _service.Unregister(this));
         Release(() => _dispatcher.Unregister(this));
-        Release(() => { _textCoreInput?.Dispose(); _textCoreInput = null; });
+        Release(() => { _desktopTextInput?.Dispose(); _desktopTextInput = null; });
         // Hide without destroying a surface that failed GPU cleanup may still own.
         Release(_modalLifetime.Retire);
         // Logical source teardown is complete, but the native view can still be
@@ -1456,7 +1456,7 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
         _window.DoUpdate();
         if (_disposed)
             return;
-        _textCoreInput?.Update();
+        _desktopTextInput?.Update();
         if (_disposed)
             return;
         if ((_paintQueued || _presentationQueued) && Visible)
@@ -1760,10 +1760,10 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
         if (_popupAdmission is null)
         {
             // Connected before the window maps: sway tells a text-input only about a surface that gains the focus.
-            _textCoreInput = TextCoreTextInput.TryCreate(_window, _events,
+            _desktopTextInput = ProGpuDesktopTextInput.TryCreate(_window, _events,
                 text => EmitInput(LibreInputEventKind.TextInput, text: text),
                 () => ((INativePointerTarget)this).NativePointScale);
-            _textCoreInput?.Attach();
+            _desktopTextInput?.Attach();
         }
 
         ApplyCursor();
@@ -2126,13 +2126,13 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
         _ = scanCode;
         LibreKey libreKey = MapKey(key);
         LibreInputModifiers modifiers = ReadModifiers(keyboard);
-        if (_textCoreInput is { ForwardsKeys: true } textCore)
+        if (_desktopTextInput is { ForwardsKeys: true } textInput)
         {
             // X11 only: the input method sees the key first, and a key it takes is not the window's.
             _characters?.Flush();
-            _isKeyTakenByTextCore = textCore.ProcessKey(libreKey,
+            _isKeyTakenByIme = textInput.ProcessKey(libreKey,
                 (modifiers & LibreInputModifiers.Shift) != 0, (modifiers & LibreInputModifiers.Control) != 0);
-            if (_isKeyTakenByTextCore)
+            if (_isKeyTakenByIme)
                 return;
         }
 
@@ -2142,11 +2142,11 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
     private void OnKeyUp(IKeyboard keyboard, Key key, int scanCode)
     {
         _ = scanCode;
-        if (_isKeyTakenByTextCore)
+        if (_isKeyTakenByIme)
         {
             // The text of a taken key is still queued: drop it before the flag goes.
             _characters?.Flush();
-            _isKeyTakenByTextCore = false;
+            _isKeyTakenByIme = false;
         }
 
         EmitInput(LibreInputEventKind.KeyUp, key: MapKey(key), modifiers: ReadModifiers(keyboard));
@@ -2309,7 +2309,7 @@ internal sealed class SilkLibreWindow : ILibreWindow, ILibreModalWindow, IProGpu
     {
         // The sequence has already retired its pending generation. Do not
         // recursively flush a character produced by a nested application callback.
-        if (_isKeyTakenByTextCore && input.Kind is LibreInputEventKind.TextInput or LibreInputEventKind.SystemTextInput)
+        if (_isKeyTakenByIme && input.Kind is LibreInputEventKind.TextInput or LibreInputEventKind.SystemTextInput)
             return;
         if (!_disposed && _enabled && !_service.RecordDragInput(this, input))
             _events.Input(input);

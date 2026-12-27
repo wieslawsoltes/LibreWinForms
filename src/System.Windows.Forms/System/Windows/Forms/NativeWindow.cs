@@ -1384,6 +1384,7 @@ public unsafe partial class NativeWindow : MarshalByRefObject, IWin32Window, IHa
 
         public void SetComposition(string text, int caret)
         {
+            text ??= string.Empty;
             TextBoxBase? target = null;
             if (text.Length == 0)
             {

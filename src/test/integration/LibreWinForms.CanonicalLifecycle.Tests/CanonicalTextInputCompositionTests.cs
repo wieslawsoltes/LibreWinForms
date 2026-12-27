@@ -71,6 +71,10 @@ public partial class CanonicalLifecycleTests
         HasComposition(target).Should().BeFalse();
         PaintPortableFrames(platform, form);
 
+        // Null text is treated as empty and never throws.
+        textInput.SetComposition(null!, -1);
+        HasComposition(target).Should().BeFalse();
+
         platform.SendInput(LibreInputEventKind.TextInput, text: "你好");
         editor.Text.Should().Be("你好");
     }
