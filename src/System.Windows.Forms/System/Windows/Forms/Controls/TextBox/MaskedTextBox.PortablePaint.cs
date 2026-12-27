@@ -42,12 +42,21 @@ public partial class MaskedTextBox
         _portableMaskedFocusVersion++;
         InvalidatePortableMaskedLayout();
         _portableMaskedCaretTimer?.Stop();
+        ClearPortableComposition();
         bool releaseCapture = _portableMaskedPointerSelecting && Capture;
         _portableMaskedPointerSelecting = false;
         _portableMaskedPress = default;
         if (releaseCapture) Capture = false;
         base.OnLostFocus(e);
         Invalidate();
+    }
+
+    private protected override bool TryGetPortableCompositionAnchor(out RectangleF caret, out bool password)
+    {
+        // Set by the last paint; empty while a selection hides the caret.
+        caret = _portableMaskedCaretBounds;
+        password = UseSystemPasswordChar || PasswordChar != '\0';
+        return true;
     }
 
     protected override void OnEnabledChanged(EventArgs e)
