@@ -3795,11 +3795,16 @@ public partial class ListView : Control
     {
         if (_viewStyle == View.Details && IsHandleCreated)
         {
+#if LIBREWINFORMS_PORTABLE
+            // A portable ListView has no native header window to invalidate.
+            Invalidate();
+#else
             HWND header = (HWND)PInvokeCore.SendMessage(this, PInvoke.LVM_GETHEADER);
             if (!header.IsNull)
             {
                 PInvoke.InvalidateRect(new HandleRef<HWND>(this, header), lpRect: null, bErase: true);
             }
+#endif
         }
     }
 
