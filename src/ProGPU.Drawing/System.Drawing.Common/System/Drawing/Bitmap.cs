@@ -31,6 +31,22 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
     private TextureLifetime? _textureLifetime;
     private readonly DrawingContext _recordedContext = new();
     private readonly object _textureLifetimeLock = new();
+
+    // Bitmaps currently backed by a GPU texture. A texture is bound to the context current when it
+    // was materialized - often a window's context - and that context can be disposed while the
+    // Bitmap lives on (a cached icon outliving the first of many transient forms). Once the context
+    // is gone its textures cannot be read back, so the pixels are snapshotted to the CPU while the
+    // device is still alive and the texture is recreated on demand in whatever context needs it.
+    private static readonly List<WeakReference<Bitmap>> s_textureBackedBitmaps = [];
+    private static int s_textureBackedRegistrationsSincePrune;
+
+    // The device of the innermost open scope; guarded by _textureLifetimeLock.
+    private WgpuContext? _scopeDevice;
+
+    static Bitmap()
+    {
+        WgpuContext.Disposing += OnWgpuContextDisposing;
+    }
     private int _width;
     private int _height;
     private PixelFormat _pixelFormat = PixelFormat.Format32bppArgb;
@@ -43,13 +59,13 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
     {
         get
         {
-            lock (_textureLifetimeLock)
+            using (TextureLifetimeScope scope = EnterTextureLifetime(needsTexture: true))
             {
                 ThrowIfDisposed();
                 FlushCore(requiredContext: null);
                 GpuTexture texture = _textureLifetime is { Texture.IsDisposed: false } current
                     ? current.Texture
-                    : EnsureTextureCore(GpuProvider.Context);
+                    : EnsureTextureCore(scope.Device!);
                 // The public native escape hatch can mutate the texture without
                 // notifying Bitmap, so any prior CPU snapshot is no longer
                 // authoritative after it is handed out.
@@ -241,7 +257,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
             throw new ArgumentException("The clone rectangle must be contained within the bitmap bounds.", nameof(rect));
         }
 
-        lock (_textureLifetimeLock)
+        using (EnterTextureLifetime())
         {
             ThrowIfDisposed();
             byte[] source = ReadPixelsCore(out GpuTextureAlphaMode sourceAlphaMode);
@@ -277,7 +293,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
             throw new ArgumentException("Invalid rotate/flip operation.", nameof(rotateFlipType));
         }
 
-        lock (_textureLifetimeLock)
+        using (EnterTextureLifetime())
         {
             ThrowIfDisposed();
             byte[] source = ReadPixelsCore(out GpuTextureAlphaMode alphaMode);
@@ -347,7 +363,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
     {
         ArgumentNullException.ThrowIfNull(effect);
 
-        lock (_textureLifetimeLock)
+        using (EnterTextureLifetime())
         {
             ThrowIfDisposed();
             Rectangle clippedArea = area.IsEmpty
@@ -452,9 +468,135 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
         return original.Height;
     }
 
+    private WgpuContext? LiveTextureDevice =>
+        _textureLifetime is { Texture.IsDisposed: false } current ? current.Texture.Context : null;
+
+    /// <summary>
+    /// Takes the locks an operation on the pixels or the texture needs, in the only order that is safe: the device's
+    /// <see cref="WgpuContext.RenderLock"/>, then the bitmap's own lock. WgpuContext.Dispose holds the first one while
+    /// <see cref="OnWgpuContextDisposing"/> takes the second, and native backends share one RenderLock in the process,
+    /// so waiting for any device with the bitmap's lock held can deadlock. A bitmap that has neither a texture nor
+    /// recorded drawing needs no device and takes only its own lock.
+    /// </summary>
+    /// <param name="fallback">The device to use when the bitmap has no texture.</param>
+    /// <param name="needsTexture">Whether the operation creates a texture when there is none.</param>
+    /// <param name="mayCreateDevice">Whether the shared device may be created when the operation needs one.</param>
+    private TextureLifetimeScope EnterTextureLifetime(
+        WgpuContext? fallback = null,
+        bool needsTexture = false,
+        bool mayCreateDevice = true)
+    {
+        while (true)
+        {
+            WgpuContext? live = LiveTextureDevice;
+            WgpuContext? device = live ?? fallback;
+            if (device is null && mayCreateDevice && !_isDisposed
+                && (needsTexture || _recordedContext.Commands.Count != 0))
+            {
+                device = GpuProvider.Context;
+            }
+
+            TextureLifetimeScope scope = TextureLifetimeScope.Enter(this, device);
+
+            // The choice was made without the locks. While this thread waited, the texture may have moved to another
+            // device or been retired with its device, drawing may have been recorded, or the shared device replaced.
+            bool deviceIsCurrent = ReferenceEquals(LiveTextureDevice, live)
+                && (live is not null
+                    || (device is not null
+                        ? device.IsInitialized || ReferenceEquals(device, fallback)
+                        : !mayCreateDevice || _recordedContext.Commands.Count == 0));
+            if (_isDisposed || deviceIsCurrent)
+            {
+                return scope;
+            }
+
+            scope.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// As <see cref="EnterTextureLifetime"/>, for a texture on <paramref name="requiredDevice"/>. The locks of two devices
+    /// are never held together: a texture on a device with another lock is first moved to the CPU under that lock.
+    /// </summary>
+    private TextureLifetimeScope EnterTextureLifetimeOn(WgpuContext requiredDevice)
+    {
+        while (true)
+        {
+            TextureLifetimeScope scope = EnterTextureLifetime(requiredDevice);
+            if (_isDisposed
+                || !requiredDevice.IsInitialized
+                || ReferenceEquals(scope.Device!.RenderLock, requiredDevice.RenderLock))
+            {
+                return scope;
+            }
+
+            using (scope)
+            {
+                FlushCore(requiredContext: null);
+                TextureLifetime current = _textureLifetime!;
+                SnapshotTexturePixelsCore(current.Texture);
+                RetireTextureLifetime(current);
+                _textureLifetime = null;
+            }
+        }
+    }
+
+    private readonly struct TextureLifetimeScope : IDisposable
+    {
+        private readonly Bitmap _owner;
+        private readonly object? _renderLock;
+        private readonly WgpuContext? _previousDevice;
+
+        private TextureLifetimeScope(Bitmap owner, WgpuContext? device, object? renderLock)
+        {
+            _owner = owner;
+            _renderLock = renderLock;
+            _previousDevice = owner._scopeDevice;
+            Device = device;
+            owner._scopeDevice = device ?? _previousDevice;
+        }
+
+        public WgpuContext? Device { get; }
+
+        public static TextureLifetimeScope Enter(Bitmap owner, WgpuContext? device)
+        {
+            object? renderLock = device?.RenderLock;
+            if (renderLock is not null)
+            {
+                Monitor.Enter(renderLock);
+            }
+
+            try
+            {
+                Monitor.Enter(owner._textureLifetimeLock);
+            }
+            catch
+            {
+                if (renderLock is not null)
+                {
+                    Monitor.Exit(renderLock);
+                }
+
+                throw;
+            }
+
+            return new TextureLifetimeScope(owner, device, renderLock);
+        }
+
+        public void Dispose()
+        {
+            _owner._scopeDevice = _previousDevice;
+            Monitor.Exit(_owner._textureLifetimeLock);
+            if (_renderLock is not null)
+            {
+                Monitor.Exit(_renderLock);
+            }
+        }
+    }
+
     public void Flush()
     {
-        lock (_textureLifetimeLock)
+        using (EnterTextureLifetime())
         {
             FlushCore(requiredContext: null);
         }
@@ -470,7 +612,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
         // before migrating the bitmap to a newly requested host context.
         WgpuContext renderContext = _textureLifetime is { Texture.IsDisposed: false } current
             ? current.Texture.Context
-            : requiredContext ?? GpuProvider.Context;
+            : requiredContext ?? _scopeDevice ?? GpuProvider.Context;
         GpuTexture texture = EnsureTextureCore(renderContext);
         NormalizeExistingContentsForPremultipliedRenderTarget(texture);
 
@@ -518,7 +660,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
     {
         ArgumentNullException.ThrowIfNull(requiredContext);
 
-        lock (_textureLifetimeLock)
+        using (EnterTextureLifetimeOn(requiredContext))
         {
             if (_isDisposed || !requiredContext.IsInitialized)
             {
@@ -556,7 +698,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
     {
         ArgumentNullException.ThrowIfNull(requiredContext);
 
-        lock (_textureLifetimeLock)
+        using (EnterTextureLifetimeOn(requiredContext))
         {
             if (_isDisposed || !requiredContext.IsInitialized)
             {
@@ -583,6 +725,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
 
     private void ReleaseGpuTextureLease(TextureLifetime lifetime)
     {
+        bool retire;
         lock (_textureLifetimeLock)
         {
             if (lifetime.ActiveLeaseCount <= 0)
@@ -591,12 +734,15 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
             }
 
             lifetime.ActiveLeaseCount--;
-            if (lifetime.ActiveLeaseCount == 0
+            retire = lifetime.ActiveLeaseCount == 0
                 && lifetime.DisposeRequested
-                && !lifetime.Texture.IsDisposed)
-            {
-                lifetime.Texture.Dispose();
-            }
+                && !lifetime.Texture.IsDisposed;
+        }
+
+        // Outside the bitmap's lock: this can wait for the device, and a lease may be released on a finalizer.
+        if (retire)
+        {
+            lifetime.Texture.Dispose();
         }
     }
 
@@ -635,7 +781,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
 
     internal WgpuContext GetDrawingContext()
     {
-        lock (_textureLifetimeLock)
+        using (TextureLifetimeScope scope = EnterTextureLifetime(needsTexture: true))
         {
             ThrowIfDisposed();
             if (_textureLifetime is { Texture.IsDisposed: false } current)
@@ -643,7 +789,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
                 return current.Texture.Context;
             }
 
-            WgpuContext context = GpuProvider.Context;
+            WgpuContext context = scope.Device!;
             EnsureTextureCore(context);
             return context;
         }
@@ -689,7 +835,74 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
         texture.WritePixels(pixels);
         texture.AlphaMode = _cpuAlphaMode;
         _textureLifetime = new TextureLifetime(texture);
+        RegisterTextureBackedBitmap(this);
         return texture;
+    }
+
+    private static void RegisterTextureBackedBitmap(Bitmap bitmap)
+    {
+        lock (s_textureBackedBitmaps)
+        {
+            if (++s_textureBackedRegistrationsSincePrune >= 256)
+            {
+                s_textureBackedRegistrationsSincePrune = 0;
+                s_textureBackedBitmaps.RemoveAll(static entry => !entry.TryGetTarget(out _));
+            }
+
+            s_textureBackedBitmaps.Add(new WeakReference<Bitmap>(bitmap));
+        }
+    }
+
+    private static void OnWgpuContextDisposing(WgpuContext context)
+    {
+        List<Bitmap> affected = [];
+        lock (s_textureBackedBitmaps)
+        {
+            for (int i = s_textureBackedBitmaps.Count - 1; i >= 0; i--)
+            {
+                if (!s_textureBackedBitmaps[i].TryGetTarget(out Bitmap? bitmap))
+                {
+                    s_textureBackedBitmaps.RemoveAt(i);
+                    continue;
+                }
+
+                affected.Add(bitmap);
+            }
+        }
+
+        foreach (Bitmap bitmap in affected)
+        {
+            bitmap.DetachFromDisposingContext(context);
+        }
+    }
+
+    /// <summary>Keeps this bitmap's pixels when <paramref name="context"/>, which owns its texture,
+    /// is disposed: flush pending drawing, snapshot the texture to the CPU and retire it.</summary>
+    private void DetachFromDisposingContext(WgpuContext context)
+    {
+        lock (_textureLifetimeLock) // the caller holds the lock of the device
+        {
+            if (_isDisposed
+                || _textureLifetime is not { Texture.IsDisposed: false } current
+                || !ReferenceEquals(current.Texture.Context, context))
+            {
+                return;
+            }
+
+            try
+            {
+                FlushCore(requiredContext: null);
+                SnapshotTexturePixelsCore(current.Texture);
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or ObjectDisposedException)
+            {
+                // A device already lost cannot be read back; the bitmap keeps whatever CPU pixels
+                // it has rather than failing the context's disposal.
+            }
+
+            RetireTextureLifetime(current);
+            _textureLifetime = null;
+        }
     }
 
     private byte[] GetOrCreateCpuPixelsCore()
@@ -720,7 +933,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
 
     private byte[] CopyPixelsForClone(out GpuTextureAlphaMode alphaMode)
     {
-        lock (_textureLifetimeLock)
+        using (EnterTextureLifetime())
         {
             ThrowIfDisposed();
             FlushCore(requiredContext: null);
@@ -737,7 +950,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
 
     internal Bitmap CreateColorRemapped(ReadOnlySpan<(Color OldColor, Color NewColor)> remapTable)
     {
-        lock (_textureLifetimeLock)
+        using (EnterTextureLifetime())
         {
             ThrowIfDisposed();
             byte[] pixels = (byte[])ReadPixelsCore(out GpuTextureAlphaMode alphaMode).Clone();
@@ -794,7 +1007,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
 
     internal Bitmap CreateBitwiseInvertedRgb()
     {
-        lock (_textureLifetimeLock)
+        using (EnterTextureLifetime())
         {
             ThrowIfDisposed();
             byte[] pixels = (byte[])ReadPixelsCore(out GpuTextureAlphaMode alphaMode).Clone();
@@ -836,7 +1049,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
     {
         ArgumentNullException.ThrowIfNull(attributes);
 
-        lock (_textureLifetimeLock)
+        using (EnterTextureLifetime())
         {
             ThrowIfDisposed();
             byte[] pixels = (byte[])ReadPixelsCore(out GpuTextureAlphaMode alphaMode).Clone();
@@ -881,7 +1094,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
 
     internal byte[] CopyStraightPixelsForPalette()
     {
-        lock (_textureLifetimeLock)
+        using (EnterTextureLifetime())
         {
             ThrowIfDisposed();
             byte[] pixels = ReadPixelsCore(out GpuTextureAlphaMode alphaMode);
@@ -1025,7 +1238,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
         if (x < 0 || x >= Width || y < 0 || y >= Height)
             throw new ArgumentOutOfRangeException(nameof(x));
 
-        lock (_textureLifetimeLock)
+        using (EnterTextureLifetime())
         {
             ThrowIfDisposed();
             byte[] pixels = ReadPixelsCore(out var alphaMode);
@@ -1051,7 +1264,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
         if (x < 0 || x >= Width || y < 0 || y >= Height)
             throw new ArgumentOutOfRangeException(nameof(x));
 
-        lock (_textureLifetimeLock)
+        using (EnterTextureLifetime())
         {
             ThrowIfDisposed();
             FlushCore(requiredContext: null);
@@ -1099,7 +1312,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
 
     public void MakeTransparent()
     {
-        lock (_textureLifetimeLock)
+        using (EnterTextureLifetime())
         {
             ThrowIfDisposed();
             byte[] pixels = ReadPixelsCore(out var alphaMode);
@@ -1126,7 +1339,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
 
     public void MakeTransparent(Color transparentColor)
     {
-        lock (_textureLifetimeLock)
+        using (EnterTextureLifetime())
         {
             ThrowIfDisposed();
             byte[] pixels = ReadPixelsCore(out var alphaMode);
@@ -1194,7 +1407,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
             throw new ArgumentOutOfRangeException(nameof(alphaThresholdPercent));
         }
 
-        lock (_textureLifetimeLock)
+        using (EnterTextureLifetime())
         {
             ThrowIfDisposed();
             if (_lockedBitmapData is not null)
@@ -1700,7 +1913,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
     {
         byte[] pixels;
         GpuTextureAlphaMode alphaMode;
-        lock (_textureLifetimeLock)
+        using (EnterTextureLifetime())
         {
             ThrowIfDisposed();
             pixels = ReadPixelsCore(out alphaMode);
@@ -1718,7 +1931,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
     {
         byte[] pixels;
         GpuTextureAlphaMode alphaMode;
-        lock (_textureLifetimeLock)
+        using (EnterTextureLifetime())
         {
             ThrowIfDisposed();
             pixels = ReadPixelsCore(out alphaMode);
@@ -1743,7 +1956,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
     {
         byte[] pixels;
         GpuTextureAlphaMode alphaMode;
-        lock (_textureLifetimeLock)
+        using (EnterTextureLifetime())
         {
             ThrowIfDisposed();
             pixels = ReadPixelsCore(out alphaMode);
@@ -1893,7 +2106,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
         BitmapData bitmapData)
     {
         ArgumentNullException.ThrowIfNull(bitmapData);
-        lock (_textureLifetimeLock)
+        using (EnterTextureLifetime())
         {
             ThrowIfDisposed();
             ValidateLockBitsRectangle(rect);
@@ -2195,7 +2408,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
     public void UnlockBits(BitmapData bitmapData)
     {
         ArgumentNullException.ThrowIfNull(bitmapData);
-        lock (_textureLifetimeLock)
+        using (EnterTextureLifetime())
         {
             ThrowIfDisposed();
             if (!ReferenceEquals(bitmapData, _lockedBitmapData))
@@ -2422,13 +2635,16 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
 
     private void Dispose(bool disposing)
     {
-        object? textureLifetimeLock = _textureLifetimeLock;
-        if (textureLifetimeLock is null)
+        if (_textureLifetimeLock is null)
         {
             return;
         }
 
-        lock (textureLifetimeLock)
+        // A finalizer must not wait for a device, and it does not use one.
+        WgpuContext? ambientDevice = disposing && WgpuContext.Current is { IsInitialized: true } device ? device : null;
+        using (disposing
+            ? EnterTextureLifetime(ambientDevice, mayCreateDevice: false)
+            : TextureLifetimeScope.Enter(this, device: null))
         {
             if (_isDisposed) return;
             try
@@ -2439,9 +2655,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
                         _textureLifetime is { Texture.IsDisposed: false } current
                             && current.Texture.Context.IsInitialized
                             ? current.Texture.Context
-                            : WgpuContext.Current is { IsInitialized: true } ambient
-                                ? ambient
-                                : null;
+                            : ambientDevice;
 
                     // Disposing an image discards its contents. Preserve the
                     // established flush-on-dispose behavior while a usable
