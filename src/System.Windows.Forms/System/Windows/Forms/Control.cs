@@ -4453,6 +4453,9 @@ public unsafe partial class Control :
     /// </summary>
     internal virtual void AssignParent(Control? value)
     {
+#if LIBREWINFORMS_PORTABLE
+        InvalidatePortablePlace(Bounds);
+#endif
         // Adopt the parent's required scaling bits
         if (value is not null)
         {
@@ -4471,6 +4474,9 @@ public unsafe partial class Control :
 
             // Update the parent
             _parent = value;
+#if LIBREWINFORMS_PORTABLE
+            InvalidatePortablePlace(Bounds);
+#endif
             OnParentChanged(EventArgs.Empty);
 
             if (GetAnyDisposingInHierarchy())
@@ -11182,6 +11188,8 @@ public unsafe partial class Control :
                     CancelPortablePointerInput(out Exception? inputFailure);
                     if (inputFailure is not null) ExceptionDispatchInfo.Throw(inputFailure);
                 }
+
+                InvalidatePortablePlace(Bounds);
             }
         }
         catch
@@ -11723,6 +11731,15 @@ public unsafe partial class Control :
             raiseEvent: false);
     }
 
+    // Windows repaints the parent where a child window appears, moves or goes. Nobody does it for a logical child.
+    private void InvalidatePortablePlace(Rectangle bounds)
+    {
+        if (ParentInternal is { IsHandleCreated: true } parent && bounds.Width > 0 && bounds.Height > 0)
+        {
+            parent.InvalidatePortable(bounds);
+        }
+    }
+
     private void InvalidatePortable(Rectangle dirtyRectangle)
     {
         Control root = this;
@@ -11961,6 +11978,9 @@ public unsafe partial class Control :
     {
         bool newLocation = _x != x || _y != y;
         bool newSize = Width != width || Height != height || _clientWidth != clientWidth || _clientHeight != clientHeight;
+#if LIBREWINFORMS_PORTABLE
+        Rectangle oldBounds = Bounds;
+#endif
 
         _x = x;
         _y = y;
@@ -11968,6 +11988,14 @@ public unsafe partial class Control :
         _height = height;
         _clientWidth = clientWidth;
         _clientHeight = clientHeight;
+
+#if LIBREWINFORMS_PORTABLE
+        if ((newLocation || newSize) && GetState(States.Visible))
+        {
+            InvalidatePortablePlace(oldBounds);
+            InvalidatePortablePlace(Bounds);
+        }
+#endif
 
         if (newLocation)
         {
@@ -12088,6 +12116,7 @@ public unsafe partial class Control :
         // Logical child controls are ordered by the canonical ControlCollection. The retained
         // portable renderer consumes that managed ordering and there is no child native window
         // whose z-order needs to be synchronized.
+        control.InvalidatePortablePlace(control.Bounds);
         return;
 #else
         HWND previous = HWND.HWND_TOP;
