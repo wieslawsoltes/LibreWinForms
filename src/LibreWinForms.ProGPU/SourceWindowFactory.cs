@@ -13,9 +13,45 @@ internal static class SourceWindowFactory
         => isMacOS && options.HasFlag(LibreWindowOptions.Popup);
 
     internal static IWindow Create(bool ownedCocoaPopup, WindowOptions options, Action wakeHost)
-        => Create(ownedCocoaPopup, options, wakeHost,
+    {
+        EnsureSilkPlatformsRegistered();
+        return Create(ownedCocoaPopup, options, wakeHost,
             static options => Silk.NET.Windowing.Window.Create(options),
             static (options, wake) => NativePopupWindow.CreateCocoaPopupWindow(options, wake));
+    }
+
+    private static readonly Lock s_silkPlatformsLock = new();
+    private static bool s_silkPlatformsRegistered;
+
+    // Silk.NET finds its GLFW windowing and input platforms by loading their assemblies by name and creating the platform
+    // by reflection, which NativeAOT cannot do ("Couldn't find a suitable window platform. (none registered)"). Where
+    // dynamic code is not supported (NativeAOT) register them explicitly, once, before the first window; elsewhere keep
+    // Silk's own discovery. A failed registration is tried again on the next use. SilkMonitorService calls it too:
+    // monitors can be queried before the first window.
+    internal static void EnsureSilkPlatformsRegistered()
+    {
+        lock (s_silkPlatformsLock)
+        {
+            EnsureSilkPlatformsRegistered(
+                System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported,
+                ref s_silkPlatformsRegistered,
+                static () =>
+                {
+                    Silk.NET.Windowing.Glfw.GlfwWindowing.RegisterPlatform();
+                    Silk.NET.Input.Glfw.GlfwInput.RegisterPlatform();
+                });
+        }
+    }
+
+    // Typed seam: tests decide whether dynamic code is supported and record the registration.
+    internal static void EnsureSilkPlatformsRegistered(bool dynamicCodeSupported, ref bool registered, Action register)
+    {
+        if (dynamicCodeSupported || registered)
+            return;
+
+        register();
+        registered = true;
+    }
 
     // Typed factory seam: tests record the actual selected options without
     // creating native windows, input contexts or GPU devices.

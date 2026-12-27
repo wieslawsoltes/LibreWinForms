@@ -19,6 +19,40 @@ public sealed class SourceWindowFactoryTests
         => Assert.Equal(expected, SourceWindowFactory.UsesOwnedCocoaPopup(macOS, options));
 
     [Fact]
+    public void SilkPlatformsAreLeftToDiscoveryWhereDynamicCodeIsSupported()
+    {
+        bool registered = false;
+        SourceWindowFactory.EnsureSilkPlatformsRegistered(dynamicCodeSupported: true, ref registered,
+            () => throw new InvalidOperationException("Silk.NET finds its platforms itself here."));
+        Assert.False(registered);
+    }
+
+    [Fact]
+    public void SilkPlatformsAreRegisteredOnceWhereDynamicCodeIsNotSupported()
+    {
+        bool registered = false;
+        int calls = 0;
+        SourceWindowFactory.EnsureSilkPlatformsRegistered(dynamicCodeSupported: false, ref registered, () => calls++);
+        SourceWindowFactory.EnsureSilkPlatformsRegistered(dynamicCodeSupported: false, ref registered, () => calls++);
+        Assert.True(registered);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public void FailedSilkPlatformRegistrationIsTriedAgain()
+    {
+        bool registered = false;
+        int calls = 0;
+        Assert.Throws<InvalidOperationException>(() =>
+            SourceWindowFactory.EnsureSilkPlatformsRegistered(dynamicCodeSupported: false, ref registered,
+                () => throw new InvalidOperationException("first attempt")));
+        Assert.False(registered);
+        SourceWindowFactory.EnsureSilkPlatformsRegistered(dynamicCodeSupported: false, ref registered, () => calls++);
+        Assert.True(registered);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
     public void OwnedFactoryGetsExactSourceWakeAndOnlySourceOwnedOptionProjection()
     {
         IWindow expected = NativeWindowRetirementQueueTests.CreateWindow();
