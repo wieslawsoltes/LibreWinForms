@@ -1,8 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-// Synced verbatim from FerroUI/bindings/dotnet/FerroUI.Host.Interop (FERRO_HOST_ABI_VERSION = 1).
-
 using System;
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;

@@ -14,7 +14,7 @@ namespace LibreWinForms.FerroUI;
 /// <see cref="FerroRenderTarget"/>, and a 5-band <see cref="FerroRetainedSceneTree"/>.
 /// Implements both <see cref="ILibreWindow"/> and <see cref="ILibreCustomCursorWindow"/>.
 /// </summary>
-public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow
+public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow, ILibreModalWindow
 {
     private readonly FerroWindowService _service;
     private readonly FerroDispatcher _dispatcher;
@@ -45,8 +45,15 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow
     private bool _cursorVisible = true;
     private LibreSize _minimumSize;
     private LibreSize _maximumSize;
-    private LibreRectangle? _pendingDirtyRect;
+    private readonly LibreRectangle[] _pendingDirtyRects = new LibreRectangle[4];
+    private int _pendingDirtyCount;
+    private bool _fullDirty;
     private bool _paintPending;
+    private bool _hasPresentedFrame;
+    private bool _isPresenting;
+    private bool _modalActive;
+    private FerroLibreWindow? _disabledModalOwner;
+    private bool _imeActive;
     private bool _closedNotified;
     private int _disposed;
 
@@ -120,6 +127,21 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow
             flags |= FerroHostWindowFlags.HasPosition;
         }
 
+        if (options.Options.HasFlag(LibreWindowOptions.Popup))
+        {
+            flags |= FerroHostWindowFlags.Popup | FerroHostWindowFlags.NonActivating;
+        }
+
+        if (options.Options.HasFlag(LibreWindowOptions.InputTransparent))
+        {
+            flags |= FerroHostWindowFlags.InputTransparent;
+        }
+
+        if (options.Options.HasFlag(LibreWindowOptions.ToolWindow) && options.Options.HasFlag(LibreWindowOptions.Popup))
+        {
+            flags |= FerroHostWindowFlags.Transparent;
+        }
+
         FerroHostWindowDecorations decorations = ToFerroDecorations(_border);
         float initialW = Math.Max(1, _bounds.Width);
         float initialH = Math.Max(1, _bounds.Height);
@@ -139,6 +161,11 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow
         try
         {
             SyncMetricsFromNative();
+            if (_opacity < 0.999d)
+            {
+                _nativeWindow.SetOpacity((float)_opacity);
+            }
+
             if (!_owner.IsNull && _handles.TryGet(_owner, out FerroLibreWindow? ownerWindow))
             {
                 _nativeWindow.SetParent(ownerWindow._nativeWindow);
@@ -225,10 +252,9 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow
             if (nativeBounds.Width > 0 && nativeBounds.Height > 0)
             {
                 _nativeWindow.SetSize(nativeBounds.Width, nativeBounds.Height);
-                _renderTarget.Resize(
-                    (uint)Math.Max(1, value.Width),
-                    (uint)Math.Max(1, value.Height),
-                    (float)_framebufferScale);
+                uint physW = (uint)Math.Max(1, (int)Math.Round(nativeBounds.Width * _framebufferScale, MidpointRounding.AwayFromZero));
+                uint physH = (uint)Math.Max(1, (int)Math.Round(nativeBounds.Height * _framebufferScale, MidpointRounding.AwayFromZero));
+                _renderTarget.Resize(physW, physH, (float)_framebufferScale);
             }
         }
     }
@@ -305,7 +331,15 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow
         set
         {
             ThrowIfDisposed();
+            if (_showInTaskbar == value)
+            {
+                return;
+            }
+
             _showInTaskbar = value;
+            _nativeWindow.SetChromeFlags(
+                FerroHostWindowFlags.ShowInTaskbar,
+                value ? FerroHostWindowFlags.ShowInTaskbar : FerroHostWindowFlags.None);
         }
     }
 
@@ -315,7 +349,15 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow
         set
         {
             ThrowIfDisposed();
+            if (_canMinimize == value)
+            {
+                return;
+            }
+
             _canMinimize = value;
+            _nativeWindow.SetChromeFlags(
+                FerroHostWindowFlags.Minimizable,
+                value ? FerroHostWindowFlags.Minimizable : FerroHostWindowFlags.None);
         }
     }
 
@@ -325,7 +367,15 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow
         set
         {
             ThrowIfDisposed();
+            if (_canMaximize == value)
+            {
+                return;
+            }
+
             _canMaximize = value;
+            _nativeWindow.SetChromeFlags(
+                FerroHostWindowFlags.Maximizable,
+                value ? FerroHostWindowFlags.Maximizable : FerroHostWindowFlags.None);
         }
     }
 
@@ -345,7 +395,14 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow
         set
         {
             ThrowIfDisposed();
-            _opacity = Math.Clamp(value, 0d, 1d);
+            double clamped = Math.Clamp(value, 0d, 1d);
+            if (Math.Abs(_opacity - clamped) < 0.0001d)
+            {
+                return;
+            }
+
+            _opacity = clamped;
+            _nativeWindow.SetOpacity((float)clamped);
         }
     }
 
@@ -364,10 +421,16 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow
     public void SetZOrder(LibreWindowZOrder value)
     {
         ThrowIfDisposed();
-        if (value == LibreWindowZOrder.Front && _visible)
+        if (!_visible)
         {
-            _nativeWindow.Show();
+            return;
         }
+
+        _nativeWindow.SetZOrder(value switch
+        {
+            LibreWindowZOrder.Back => FerroHostZOrderMode.Back,
+            _ => FerroHostZOrderMode.FrontNoActivate,
+        });
     }
 
     public void SetCursor(LibreCursorShape shape)
@@ -421,6 +484,11 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow
         ThrowIfDisposed();
         _minimumSize = minimum;
         _maximumSize = maximum;
+        _nativeWindow.SetSizeConstraints(
+            Math.Max(0, minimum.Width),
+            Math.Max(0, minimum.Height),
+            Math.Max(0, maximum.Width),
+            Math.Max(0, maximum.Height));
     }
 
     public void SetIcons(IReadOnlyList<LibreWindowIcon> icons)
@@ -430,7 +498,6 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow
 
         if (icons.Count == 0)
         {
-            _nativeWindow.SetIconRgba(0u, 0u, []);
             return;
         }
 
@@ -445,6 +512,11 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow
                 best = icons[i];
                 bestScore = score;
             }
+        }
+
+        if (best.Width <= 0 || best.Height <= 0 || best.PixelByteLength < checked(best.Width * best.Height * 4))
+        {
+            return;
         }
 
         byte[] rented = ArrayPool<byte>.Shared.Rent(best.PixelByteLength);
@@ -481,56 +553,207 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow
         if (!_visible)
         {
             _visible = true;
+            _nativeWindow.Show();
         }
 
-        _nativeWindow.Show();
+        _nativeWindow.Activate();
+    }
+
+    bool ILibreModalWindow.BeginModalDialog()
+    {
+        if (!_runtime.Options.EnableNativeModalSessions)
+        {
+            return false;
+        }
+
+        ThrowIfDisposed();
+        if (_modalActive)
+        {
+            return true;
+        }
+
+        _modalActive = true;
+        if (!_owner.IsNull && _handles.TryGet(_owner, out FerroLibreWindow? ownerWindow) && Volatile.Read(ref ownerWindow._disposed) == 0)
+        {
+            if (ownerWindow.Enabled)
+            {
+                ownerWindow.Enabled = false;
+                _disabledModalOwner = ownerWindow;
+            }
+        }
+
+        _nativeWindow.Activate();
+        return true;
+    }
+
+    void ILibreModalWindow.ReleaseModalDialog(Action completed)
+    {
+        ArgumentNullException.ThrowIfNull(completed);
+        ReleaseModalOwnerIfNeeded();
+        if (_dispatcher.CheckAccess())
+        {
+            completed();
+        }
+        else
+        {
+            _dispatcher.Post(completed);
+        }
+    }
+
+    private void ReleaseModalOwnerIfNeeded()
+    {
+        _modalActive = false;
+        FerroLibreWindow? owner = Interlocked.Exchange(ref _disabledModalOwner, null);
+        if (owner is not null && Volatile.Read(ref owner._disposed) == 0)
+        {
+            owner.Enabled = true;
+            owner.Activate();
+        }
     }
 
     public void RequestPaint(LibreRectangle? dirtyRectangle)
+        => EnqueueDirtyPaint(dirtyRectangle, requestNativeRedraw: false);
+
+    private void EnqueueDirtyPaint(LibreRectangle? dirtyRectangle, bool requestNativeRedraw)
     {
         if (Volatile.Read(ref _disposed) != 0)
         {
             return;
         }
 
-        LibreRectangle surface = new(0, 0, Math.Max(1, _bounds.Width), Math.Max(1, _bounds.Height));
-        LibreRectangle requested = dirtyRectangle ?? surface;
-        _pendingDirtyRect = _pendingDirtyRect is { } existing
-            ? Union(existing, requested)
-            : requested;
+        if (dirtyRectangle is null || _fullDirty)
+        {
+            _fullDirty = true;
+            _pendingDirtyCount = 0;
+        }
+        else
+        {
+            LibreRectangle rect = dirtyRectangle.Value;
+            if (rect.Width > 0 && rect.Height > 0)
+            {
+                bool merged = false;
+                for (int i = 0; i < _pendingDirtyCount; i++)
+                {
+                    if (FerroRetainedSceneTree.Intersects(_pendingDirtyRects[i], rect))
+                    {
+                        _pendingDirtyRects[i] = Union(_pendingDirtyRects[i], rect);
+                        merged = true;
+                        break;
+                    }
+                }
+
+                if (!merged)
+                {
+                    if (_pendingDirtyCount < _pendingDirtyRects.Length)
+                    {
+                        _pendingDirtyRects[_pendingDirtyCount++] = rect;
+                    }
+                    else
+                    {
+                        _fullDirty = true;
+                        _pendingDirtyCount = 0;
+                    }
+                }
+            }
+        }
+
         _paintPending = true;
-        _nativeWindow.RequestRedraw();
+        if (requestNativeRedraw)
+        {
+            _nativeWindow.RequestRedraw();
+        }
+
         _dispatcher.Wake();
     }
 
     public void PresentPendingPaint()
     {
-        if (Volatile.Read(ref _disposed) != 0 || !_paintPending)
+        if (Volatile.Read(ref _disposed) != 0 || !_paintPending || !_visible || _isPresenting)
         {
             return;
         }
 
-        LibreRectangle surfaceBounds = new(0, 0, Math.Max(1, _bounds.Width), Math.Max(1, _bounds.Height));
-        LibreRectangle dirty = _pendingDirtyRect ?? surfaceBounds;
-        _pendingDirtyRect = null;
-        _paintPending = false;
-
-        FerroRetainedPaintFrame frame = _sceneTree.BeginFrame(
-            surfaceBounds,
-            dirty,
-            graphicsSurfaceFactory: null,
-            renderer: _runtime.Renderer);
+        _isPresenting = true;
         try
         {
-            _events.PaintRequested(frame);
+            LibreRectangle surfaceBounds = new(0, 0, Math.Max(1, _bounds.Width), Math.Max(1, _bounds.Height));
+            LibreRectangle[] dirtyRects;
+            LibreRectangle dirtyUnion;
+            if (_fullDirty || _pendingDirtyCount == 0)
+            {
+                dirtyUnion = surfaceBounds;
+                dirtyRects = [surfaceBounds];
+            }
+            else
+            {
+                dirtyRects = new LibreRectangle[_pendingDirtyCount];
+                dirtyUnion = _pendingDirtyRects[0];
+                dirtyRects[0] = _pendingDirtyRects[0];
+                for (int i = 1; i < _pendingDirtyCount; i++)
+                {
+                    dirtyRects[i] = _pendingDirtyRects[i];
+                    dirtyUnion = Union(dirtyUnion, _pendingDirtyRects[i]);
+                }
+            }
+
+            _pendingDirtyCount = 0;
+            _fullDirty = false;
+            _paintPending = false;
+
+            SyncImeFromEvents();
+
+            FerroRetainedPaintFrame frame = _sceneTree.BeginFrame(
+                surfaceBounds,
+                dirtyUnion,
+                graphicsSurfaceFactory: null,
+                renderer: _runtime.Renderer,
+                scale: _framebufferScale,
+                dirtyRectangles: dirtyRects);
+            try
+            {
+                _events.PaintRequested(frame);
+            }
+            finally
+            {
+                frame.Complete();
+            }
+
+            double timestampSec = Stopwatch.GetElapsedTime(_startTimestamp).TotalSeconds;
+            LastFrameStats = _sceneTree.FlushAndRender(_runtime.Compositor, _renderTarget, timestampSec);
+            _hasPresentedFrame = true;
         }
         finally
         {
-            frame.Complete();
+            _isPresenting = false;
+        }
+    }
+
+    private void SyncImeFromEvents()
+    {
+        if (_events is not ILibreTextInputEvents textInput)
+        {
+            return;
         }
 
-        double timestampSec = Stopwatch.GetElapsedTime(_startTimestamp).TotalSeconds;
-        LastFrameStats = _sceneTree.FlushAndRender(_runtime.Compositor, _renderTarget, timestampSec);
+        if (textInput.TryGetTextInput(out LibreTextInput info))
+        {
+            if (!_imeActive)
+            {
+                _imeActive = true;
+                _nativeWindow.SetImeActive(true);
+            }
+
+            _nativeWindow.SetImeRect(
+                (float)info.CaretX,
+                (float)info.CaretY,
+                MathF.Max(1f, (float)info.CaretWidth),
+                MathF.Max(1f, (float)info.CaretHeight));
+        }
+        else if (_imeActive)
+        {
+            _imeActive = false;
+            _nativeWindow.SetImeActive(false);
+        }
     }
 
     public int HitTestPoint(float x, float y, Span<FerroHostHitResult> buffer)
@@ -647,6 +870,7 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow
         {
             double timestampSec = Stopwatch.GetElapsedTime(_startTimestamp).TotalSeconds;
             LastFrameStats = _sceneTree.FlushAndRender(_runtime.Compositor, _renderTarget, timestampSec);
+            _hasPresentedFrame = true;
         }
     }
 
@@ -686,6 +910,7 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow
 
         _paintPending = false;
         _visible = false;
+        ReleaseModalOwnerIfNeeded();
         if (!_nativeWindow.IsDisposed)
         {
             _dispatcher.UnregisterWindowHandler(_nativeWindow.Handle);
@@ -729,9 +954,11 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow
                     ? physicalH
                     : Math.Max(1, (int)Math.Round(logicalH, MidpointRounding.AwayFromZero));
                 _bounds = _bounds with { Width = w, Height = h };
-                _renderTarget.Resize((uint)Math.Max(1, w), (uint)Math.Max(1, h), (float)_framebufferScale);
+                uint targetW = physicalW > 0 ? (uint)physicalW : (uint)Math.Max(1, (int)Math.Round(logicalW * _framebufferScale, MidpointRounding.AwayFromZero));
+                uint targetH = physicalH > 0 ? (uint)physicalH : (uint)Math.Max(1, (int)Math.Round(logicalH * _framebufferScale, MidpointRounding.AwayFromZero));
+                _renderTarget.Resize(targetW, targetH, (float)_framebufferScale);
                 _events.BoundsChanged(_bounds);
-                RequestPaint(dirtyRectangle: null);
+                EnqueueDirtyPaint(dirtyRectangle: null, requestNativeRedraw: false);
                 return;
             }
 
@@ -767,12 +994,11 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow
                         };
                     }
 
-                    _renderTarget.Resize(
-                        (uint)Math.Max(1, _bounds.Width),
-                        (uint)Math.Max(1, _bounds.Height),
-                        (float)_framebufferScale);
+                    uint targetW = (uint)Math.Max(1, (int)Math.Round(_bounds.Width * _framebufferScale, MidpointRounding.AwayFromZero));
+                    uint targetH = (uint)Math.Max(1, (int)Math.Round(_bounds.Height * _framebufferScale, MidpointRounding.AwayFromZero));
+                    _renderTarget.Resize(targetW, targetH, (float)_framebufferScale);
                     _events.PresentationScaleChanged(scale);
-                    RequestPaint(dirtyRectangle: null);
+                    EnqueueDirtyPaint(dirtyRectangle: null, requestNativeRedraw: false);
                 }
 
                 return;
@@ -791,14 +1017,72 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow
             case FerroHostEventKind.RedrawRequested:
             {
                 FerroEventReader.UnpackRedrawRect(in record, out float dx, out float dy, out float dw, out float dh);
-                LibreRectangle? dirty = dw > 0f && dh > 0f
-                    ? new LibreRectangle(
+                if (dw > 0f && dh > 0f)
+                {
+                    LibreRectangle dirty = new(
                         (int)Math.Floor(dx),
                         (int)Math.Floor(dy),
                         Math.Max(1, (int)Math.Ceiling(dw)),
-                        Math.Max(1, (int)Math.Ceiling(dh)))
-                    : null;
-                RequestPaint(dirty);
+                        Math.Max(1, (int)Math.Ceiling(dh)));
+                    EnqueueDirtyPaint(dirty, requestNativeRedraw: false);
+                }
+                else if (!_hasPresentedFrame)
+                {
+                    EnqueueDirtyPaint(dirtyRectangle: null, requestNativeRedraw: false);
+                }
+                else if (!_paintPending && _visible && !_isPresenting)
+                {
+                    // Retained compositor already holds all control layers; re-present without invalidating every control.
+                    double ts = Stopwatch.GetElapsedTime(_startTimestamp).TotalSeconds;
+                    LastFrameStats = _runtime.Compositor.RenderFrame(_renderTarget, ts);
+                }
+
+                return;
+            }
+
+            case FerroHostEventKind.Ime:
+            {
+                if (!_enabled)
+                {
+                    return;
+                }
+
+                FerroEventReader.UnpackIme(in record, out FerroHostImeKind imeKind, out int caretStart, out _);
+                string text = record.TextLen > 0u ? FerroEventReader.DecodeInlineString(in record) : string.Empty;
+                if (imeKind == FerroHostImeKind.Preedit && _events is ILibreTextInputEvents preeditEvents)
+                {
+                    preeditEvents.SetComposition(text, caretStart);
+                    return;
+                }
+
+                if (imeKind == FerroHostImeKind.Disabled && _events is ILibreTextInputEvents disabledEvents)
+                {
+                    disabledEvents.SetComposition(string.Empty, -1);
+                    return;
+                }
+
+                if (imeKind == FerroHostImeKind.Commit)
+                {
+                    if (_events is ILibreTextInputEvents commitEvents)
+                    {
+                        commitEvents.SetComposition(string.Empty, -1);
+                    }
+
+                    if (text.Length > 0)
+                    {
+                        LibreInputEvent commitInput = new(
+                            LibreInputEventKind.TextInput,
+                            Environment.TickCount64,
+                            LibreInputModifiers.None,
+                            default,
+                            text,
+                            default,
+                            default,
+                            LibrePointerButton.None);
+                        _events.Input(in commitInput);
+                    }
+                }
+
                 return;
             }
 
@@ -823,6 +1107,15 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow
 
             default:
             {
+                if (!_enabled && record.Kind is FerroHostEventKind.Key
+                    or FerroHostEventKind.TextInput
+                    or FerroHostEventKind.PointerMoved
+                    or FerroHostEventKind.PointerButton
+                    or FerroHostEventKind.PointerWheel)
+                {
+                    return;
+                }
+
                 if (FerroInputTranslator.TryTranslateInputEvent(
                         in record,
                         CoordinateMode,
@@ -831,6 +1124,10 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow
                         out LibreInputEvent inputEvent))
                 {
                     _events.Input(in inputEvent);
+                    if (record.Kind is FerroHostEventKind.Focused or FerroHostEventKind.Key or FerroHostEventKind.PointerButton)
+                    {
+                        SyncImeFromEvents();
+                    }
                 }
 
                 return;

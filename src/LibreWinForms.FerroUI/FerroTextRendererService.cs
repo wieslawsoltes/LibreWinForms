@@ -11,7 +11,7 @@ namespace LibreWinForms.FerroUI;
 /// Portable WinForms text measurement and rendering service backed by
 /// <c>ferro_host_text_measure_utf8</c> and <c>ferro_host_glyph_run_create_utf8</c>.
 /// </summary>
-public sealed class FerroTextRendererService : ILibreTextRendererService
+public sealed class FerroTextRendererService : ILibreTextRendererService, ILibreFontAutoScaleMetrics
 {
     private const string DefaultFamilyName = "Sans-Serif";
     private const float DefaultFontSizePixels = 12f;
@@ -26,6 +26,19 @@ public sealed class FerroTextRendererService : ILibreTextRendererService
     public FerroTextRendererService(FerroHostRuntime? runtime = null)
         : this(new FerroDrawingBackend(runtime, ownsRuntime: false))
     {
+    }
+
+    public bool TryGetFontAutoScaleHeight(Font font, int referenceDpi, out int height)
+    {
+        ArgumentNullException.ThrowIfNull(font);
+        float dpi = referenceDpi > 0 ? referenceDpi : 96f;
+        LibreDrawingFontSpec spec = ToFontSpec(font, dpi);
+        LibreDrawingTextMetrics metrics = _drawingBackend.TextShaping.MeasureText("Mg".AsSpan(), in spec, maxWidth: 0f);
+        float rawHeight = metrics.Height > 0f
+            ? metrics.Height
+            : (metrics.Ascent + metrics.Descent > 0f ? metrics.Ascent + metrics.Descent : spec.FontSize * 1.25f);
+        height = Math.Max(1, (int)MathF.Round(rawHeight, MidpointRounding.AwayFromZero));
+        return true;
     }
 
     public Size MeasureText(
@@ -136,6 +149,17 @@ public sealed class FerroTextRendererService : ILibreTextRendererService
 
             string processed = StripAccessKeyPrefix(text, format);
             float maxWidth = format.HasFlag(LibreTextFormat.WordBreak) ? bounds.Width : 0f;
+            if ((format.HasFlag(LibreTextFormat.EndEllipsis) || format.HasFlag(LibreTextFormat.WordEllipsis))
+                && bounds.Width > 0f
+                && !format.HasFlag(LibreTextFormat.WordBreak))
+            {
+                processed = ApplyEllipsisIfNeeded(
+                    processed,
+                    in font,
+                    bounds.Width,
+                    wordBoundary: format.HasFlag(LibreTextFormat.WordEllipsis));
+            }
+
             LibreDrawingTextMetrics metrics = _drawingBackend.TextShaping.MeasureText(
                 processed.AsSpan(),
                 in font,
@@ -224,6 +248,55 @@ public sealed class FerroTextRendererService : ILibreTextRendererService
         }
 
         return (int)MathF.Ceiling(fontSizePx * 0.25f);
+    }
+
+    private string ApplyEllipsisIfNeeded(
+        string text,
+        in LibreDrawingFontSpec font,
+        float availableWidth,
+        bool wordBoundary)
+    {
+        LibreDrawingTextMetrics full = _drawingBackend.TextShaping.MeasureText(text.AsSpan(), in font, maxWidth: 0f);
+        if (full.Width <= availableWidth || text.Length == 0)
+        {
+            return text;
+        }
+
+        const string Ellipsis = "...";
+        LibreDrawingTextMetrics ellipsisMetrics = _drawingBackend.TextShaping.MeasureText(Ellipsis.AsSpan(), in font, maxWidth: 0f);
+        if (ellipsisMetrics.Width >= availableWidth)
+        {
+            return Ellipsis;
+        }
+
+        int low = 0;
+        int high = text.Length;
+        while (low < high)
+        {
+            int mid = (low + high + 1) / 2;
+            string candidate = string.Concat(text.AsSpan(0, mid), Ellipsis);
+            LibreDrawingTextMetrics m = _drawingBackend.TextShaping.MeasureText(candidate.AsSpan(), in font, maxWidth: 0f);
+            if (m.Width <= availableWidth)
+            {
+                low = mid;
+            }
+            else
+            {
+                high = mid - 1;
+            }
+        }
+
+        int cut = low;
+        if (wordBoundary && cut > 0 && cut < text.Length)
+        {
+            int spaceIdx = text.AsSpan(0, cut).LastIndexOf(' ');
+            if (spaceIdx > 0)
+            {
+                cut = spaceIdx;
+            }
+        }
+
+        return cut > 0 ? string.Concat(text.AsSpan(0, cut).TrimEnd(), Ellipsis) : Ellipsis;
     }
 
     private static string StripAccessKeyPrefix(string text, LibreTextFormat format)

@@ -49,6 +49,13 @@ public sealed class FerroRetainedSceneTree : IDisposable
     private byte[] _mergedRingBuffer = ArrayPool<byte>.Shared.Rent(32 * 1024);
     private FerroBitmap? _fallbackBitmap;
     private FerroBitmap? _transientBitmap;
+    private FerroGraphicsSurface? _reusableFallbackSurface;
+    private ILibreVectorRecordingSession? _reusableFallbackVectorSession;
+    private readonly Dictionary<object, FerroFont> _cachedFonts = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, (uint Generation, FerroBitmap Bitmap)> _cachedTextures = new(ReferenceEqualityComparer.Instance);
+    private readonly List<IDisposable> _retiredFrameResources = [];
+    private readonly List<IDisposable> _fallbackFrameResources = [];
+    private bool _hasTransientContent;
     private uint _nextVisualId = FirstDynamicVisualId;
     private bool _rootInitialized;
     private LibreRectangle _lastSurfaceBounds;
@@ -158,14 +165,146 @@ public sealed class FerroRetainedSceneTree : IDisposable
         }
     }
 
+    internal FerroGraphicsSurface AcquireReusableFallbackSurface(int logicalWidth, int logicalHeight, double scale)
+    {
+        if (_reusableFallbackSurface is not null && _reusableFallbackSurface.MatchesSize(logicalWidth, logicalHeight, scale))
+        {
+            _reusableFallbackSurface.PrepareForReuse();
+            return _reusableFallbackSurface;
+        }
+
+        _reusableFallbackSurface?.Dispose();
+        _reusableFallbackSurface = FerroGraphicsSurface.CreateBitmapBacked(logicalWidth, logicalHeight, onDispose: null, scale: scale);
+        return _reusableFallbackSurface;
+    }
+
+    internal ILibreVectorRecordingSession? AcquireReusableFallbackVectorSession(int logicalWidth, int logicalHeight)
+    {
+        if (!LibreVectorGraphicsBridge.IsSupported)
+        {
+            return null;
+        }
+
+        if (_reusableFallbackVectorSession is not null)
+        {
+            _reusableFallbackVectorSession.Reset(logicalWidth, logicalHeight);
+            return _reusableFallbackVectorSession;
+        }
+
+        _reusableFallbackVectorSession = LibreVectorGraphicsBridge.TryCreateSession(logicalWidth, logicalHeight);
+        return _reusableFallbackVectorSession;
+    }
+
+    internal FerroFont GetOrLoadFont(FerroRenderer renderer, object cacheKey, ReadOnlySpan<byte> fontBytes, uint faceIndex)
+    {
+        if (_cachedFonts.TryGetValue(cacheKey, out FerroFont? existing) && !existing.IsDisposed)
+        {
+            return existing;
+        }
+
+        if (_cachedFonts.Count >= 128)
+        {
+            foreach (FerroFont font in _cachedFonts.Values)
+            {
+                _retiredFrameResources.Add(font);
+            }
+
+            _cachedFonts.Clear();
+        }
+
+        FerroFont loaded = renderer.LoadFontBytes(fontBytes, faceIndex);
+        _cachedFonts[cacheKey] = loaded;
+        return loaded;
+    }
+
+    internal FerroBitmap GetOrUploadTexture(
+        FerroRenderer renderer,
+        object cacheKey,
+        uint generation,
+        int width,
+        int height,
+        Func<byte[]> readRgbaPixels)
+    {
+        if (_cachedTextures.TryGetValue(cacheKey, out (uint Generation, FerroBitmap Bitmap) entry)
+            && entry.Generation == generation
+            && !entry.Bitmap.IsDisposed)
+        {
+            return entry.Bitmap;
+        }
+
+        if (entry.Bitmap is not null)
+        {
+            _retiredFrameResources.Add(entry.Bitmap);
+        }
+        else if (_cachedTextures.Count >= 256)
+        {
+            foreach ((uint _, FerroBitmap bmp) in _cachedTextures.Values)
+            {
+                _retiredFrameResources.Add(bmp);
+            }
+
+            _cachedTextures.Clear();
+        }
+
+        byte[] rgba = readRgbaPixels();
+        uint stride = checked((uint)width * 4u);
+        FerroBitmap uploaded = renderer.CreateBitmapRgba((uint)width, (uint)height, stride, rgba);
+        _cachedTextures[cacheKey] = (generation, uploaded);
+        return uploaded;
+    }
+
+    internal void RetireResources(List<IDisposable> resources)
+    {
+        if (resources.Count > 0)
+        {
+            _retiredFrameResources.AddRange(resources);
+            resources.Clear();
+        }
+    }
+
+    internal List<IDisposable> SwapFallbackFrameResources()
+    {
+        RetireResources(_fallbackFrameResources);
+        return _fallbackFrameResources;
+    }
+
+    private void DrainRetiredFrameResources()
+    {
+        for (int i = 0; i < _retiredFrameResources.Count; i++)
+        {
+            _retiredFrameResources[i].Dispose();
+        }
+
+        _retiredFrameResources.Clear();
+    }
+
+    internal void ClearTransientIfActive()
+    {
+        if (!_hasTransientContent)
+        {
+            return;
+        }
+
+        _hasTransientContent = false;
+        ReplaceTransientBitmap(null);
+        if (_rootInitialized)
+        {
+            _pendingWriter.BeginDrawList(TransientVisualId);
+            _pendingWriter.EndDrawList();
+        }
+    }
+
     internal FerroRetainedPaintFrame BeginFrame(
         LibreRectangle surfaceBounds,
         LibreRectangle dirtyRectangle,
         Func<LibreRectangle, FerroGraphicsSurface?>? graphicsSurfaceFactory = null,
-        FerroRenderer? renderer = null)
+        FerroRenderer? renderer = null,
+        double scale = 1d,
+        LibreRectangle[]? dirtyRectangles = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         EnsureRootInitialized(surfaceBounds);
+        ClearTransientIfActive();
         _fallbackWriter.Reset();
         return new FerroRetainedPaintFrame(
             this,
@@ -174,14 +313,16 @@ public sealed class FerroRetainedSceneTree : IDisposable
             surfaceBounds,
             dirtyRectangle,
             graphicsSurfaceFactory,
-            renderer);
+            renderer,
+            scale,
+            dirtyRectangles);
     }
 
     internal LayerOpenResult OpenOrReuseLayer(
         LibreHandle target,
         LibreRectangle bounds,
         LibreRectangle clipRectangle,
-        LibreRectangle dirtyRectangle,
+        ReadOnlySpan<LibreRectangle> dirtyRectangles,
         List<uint> frameOrder)
     {
         bool isNew = !_layers.TryGetValue(target, out RetainedLayerState? state);
@@ -222,8 +363,51 @@ public sealed class FerroRetainedSceneTree : IDisposable
                 localClip.Height);
         }
 
-        bool needsRepaint = isNew || boundsChanged || Intersects(bounds, dirtyRectangle);
-        return new LayerOpenResult(state, needsRepaint);
+        bool intersectsAny = false;
+        LibreRectangle localDirtyUnion = default;
+        bool hasLocalDirty = false;
+        for (int i = 0; i < dirtyRectangles.Length; i++)
+        {
+            LibreRectangle dirty = dirtyRectangles[i];
+            if (Intersects(bounds, dirty))
+            {
+                intersectsAny = true;
+                int x1 = Math.Max(bounds.X, dirty.X) - bounds.X;
+                int y1 = Math.Max(bounds.Y, dirty.Y) - bounds.Y;
+                int x2 = Math.Min(bounds.Right, dirty.Right) - bounds.X;
+                int y2 = Math.Min(bounds.Bottom, dirty.Bottom) - bounds.Y;
+                if (x2 > x1 && y2 > y1)
+                {
+                    LibreRectangle localPiece = new(x1, y1, x2 - x1, y2 - y1);
+                    if (!hasLocalDirty)
+                    {
+                        localDirtyUnion = localPiece;
+                        hasLocalDirty = true;
+                    }
+                    else
+                    {
+                        int ux1 = Math.Min(localDirtyUnion.X, localPiece.X);
+                        int uy1 = Math.Min(localDirtyUnion.Y, localPiece.Y);
+                        int ux2 = Math.Max(localDirtyUnion.Right, localPiece.Right);
+                        int uy2 = Math.Max(localDirtyUnion.Bottom, localPiece.Bottom);
+                        localDirtyUnion = new LibreRectangle(ux1, uy1, ux2 - ux1, uy2 - uy1);
+                    }
+                }
+            }
+        }
+
+        bool isPartialDirty = !isNew
+            && !boundsChanged
+            && !clipChanged
+            && state.HasPaintedContent
+            && hasLocalDirty
+            && (localDirtyUnion.X > 0
+                || localDirtyUnion.Y > 0
+                || localDirtyUnion.Width < bounds.Width
+                || localDirtyUnion.Height < bounds.Height);
+
+        bool needsRepaint = isNew || boundsChanged || intersectsAny;
+        return new LayerOpenResult(state, needsRepaint, isPartialDirty ? localDirtyUnion : null);
     }
 
     internal void CompleteFrame(
@@ -293,6 +477,7 @@ public sealed class FerroRetainedSceneTree : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(record);
 
+        _hasTransientContent = true;
         _pendingWriter.BeginDrawList(TransientVisualId);
         using FerroDrawingCommandSink sink = new(_pendingWriter, ownsWriter: false);
         record(sink);
@@ -446,7 +631,9 @@ public sealed class FerroRetainedSceneTree : IDisposable
         }
 
         ResetPendingWriters();
-        return compositor.RenderFrame(target, timestampSec);
+        FerroHostFrameStats stats = compositor.RenderFrame(target, timestampSec);
+        DrainRetiredFrameResources();
+        return stats;
     }
 
     /// <summary>Resets pending ring writers after inspecting or submitting <see cref="BuildRingSpan"/>.</summary>
@@ -465,8 +652,13 @@ public sealed class FerroRetainedSceneTree : IDisposable
         }
 
         _disposed = true;
+        _reusableFallbackVectorSession?.Dispose();
+        _reusableFallbackVectorSession = null;
+        _reusableFallbackSurface?.Dispose();
+        _reusableFallbackSurface = null;
         ReplaceFallbackBitmap(null);
         ReplaceTransientBitmap(null);
+        RetireResources(_fallbackFrameResources);
         foreach (RetainedLayerState layer in _layers.Values)
         {
             layer.Dispose();
@@ -479,6 +671,19 @@ public sealed class FerroRetainedSceneTree : IDisposable
         }
 
         _adorners.Clear();
+        DrainRetiredFrameResources();
+        foreach (FerroFont font in _cachedFonts.Values)
+        {
+            font.Dispose();
+        }
+
+        _cachedFonts.Clear();
+        foreach ((uint _, FerroBitmap bmp) in _cachedTextures.Values)
+        {
+            bmp.Dispose();
+        }
+
+        _cachedTextures.Clear();
         _lastCommittedLayerOrder.Clear();
         _pendingWriter.Dispose();
         _fallbackWriter.Dispose();
@@ -553,11 +758,17 @@ public sealed class FerroRetainedSceneTree : IDisposable
         return true;
     }
 
-    internal readonly record struct LayerOpenResult(RetainedLayerState State, bool NeedsRepaint);
+    internal readonly record struct LayerOpenResult(
+        RetainedLayerState State,
+        bool NeedsRepaint,
+        LibreRectangle? PartialLocalDirtyRect = null);
 
     internal sealed class RetainedLayerState(uint visualId) : IDisposable
     {
         private FerroBitmap? _ownedBitmap;
+        private FerroGraphicsSurface? _reusableSurface;
+        private ILibreVectorRecordingSession? _vectorSession;
+        private readonly List<IDisposable> _activeVectorResources = [];
 
         internal uint VisualId { get; } = visualId;
 
@@ -565,13 +776,71 @@ public sealed class FerroRetainedSceneTree : IDisposable
 
         internal LibreRectangle LocalClip { get; set; }
 
+        internal bool HasPaintedContent { get; set; }
+
+        internal uint? UniformRgba8 { get; set; }
+
+        internal List<IDisposable> ActiveVectorResources => _activeVectorResources;
+
+        internal ILibreVectorRecordingSession? AcquireReusableVectorSession(int logicalWidth, int logicalHeight)
+        {
+            if (!LibreVectorGraphicsBridge.IsSupported)
+            {
+                return null;
+            }
+
+            if (_vectorSession is not null)
+            {
+                _vectorSession.Reset(logicalWidth, logicalHeight);
+                return _vectorSession;
+            }
+
+            _vectorSession = LibreVectorGraphicsBridge.TryCreateSession(logicalWidth, logicalHeight);
+            return _vectorSession;
+        }
+
+        internal FerroGraphicsSurface AcquireReusableSurface(
+            int logicalWidth,
+            int logicalHeight,
+            double scale,
+            out bool reusedExisting)
+        {
+            if (_reusableSurface is not null && _reusableSurface.MatchesSize(logicalWidth, logicalHeight, scale))
+            {
+                reusedExisting = true;
+                return _reusableSurface;
+            }
+
+            _reusableSurface?.Dispose();
+            _reusableSurface = FerroGraphicsSurface.CreateBitmapBacked(logicalWidth, logicalHeight, onDispose: null, scale: scale);
+            HasPaintedContent = false;
+            UniformRgba8 = null;
+            reusedExisting = false;
+            return _reusableSurface;
+        }
+
         internal void ReplaceOwnedBitmap(FerroBitmap? bitmap)
         {
             FerroBitmap? previous = Interlocked.Exchange(ref _ownedBitmap, bitmap);
             previous?.Dispose();
         }
 
-        public void Dispose() => ReplaceOwnedBitmap(null);
+        public void Dispose()
+        {
+            _vectorSession?.Dispose();
+            _vectorSession = null;
+            for (int i = 0; i < _activeVectorResources.Count; i++)
+            {
+                _activeVectorResources[i].Dispose();
+            }
+
+            _activeVectorResources.Clear();
+            _reusableSurface?.Dispose();
+            _reusableSurface = null;
+            HasPaintedContent = false;
+            UniformRgba8 = null;
+            ReplaceOwnedBitmap(null);
+        }
     }
 
     private sealed class AdornerLayerState(uint visualId) : IDisposable

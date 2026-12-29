@@ -62,6 +62,16 @@ def default_executable(app: str, config: str) -> Path:
                 if candidate.exists():
                     return candidate
         return base / "net11.0" / f"PerfLibreWinForms{ext}"
+    if app == "librewinforms-ferroui":
+        base = HERE / "PerfLibreWinFormsFerroUI" / "bin" / config
+        for tfm in ("net11.0", "net10.0"):
+            for candidate in [
+                base / tfm / f"PerfLibreWinFormsFerroUI{ext}",
+                *sorted((base / tfm).glob(f"*/PerfLibreWinFormsFerroUI{ext}")) if (base / tfm).exists() else [],
+            ]:
+                if candidate.exists():
+                    return candidate
+        return base / "net11.0" / f"PerfLibreWinFormsFerroUI{ext}"
     if app == "dotnet-winforms":
         base = HERE / "PerfDotNetWinForms" / "bin" / config / "net10.0-windows"
         for candidate in [
