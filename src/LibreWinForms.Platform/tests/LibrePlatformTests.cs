@@ -1099,4 +1099,18 @@ public class LibrePlatformTests
             public void Dispose() { }
         }
     }
+
+    [Fact]
+    public void LibrePlatformBootstrapAttribute_RejectsNullAndPreservesBootstrapType()
+    {
+        Assert.Throws<ArgumentNullException>(() => new LibrePlatformBootstrapAttribute(null!));
+
+        var attribute = new LibrePlatformBootstrapAttribute(typeof(SampleBootstrap));
+        attribute.BootstrapType.Should().Be(typeof(SampleBootstrap));
+    }
+
+    private static class SampleBootstrap
+    {
+        public static void Initialize() { }
+    }
 }

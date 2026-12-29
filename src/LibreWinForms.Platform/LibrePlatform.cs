@@ -1,6 +1,10 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using System.Runtime.ExceptionServices;
+
 namespace LibreWinForms.Platform;
 
 /// <summary>The focused services required by the first source-first runtime slice.</summary>
@@ -530,16 +534,63 @@ public sealed class LibrePlatformServices : IDisposable
     }
 }
 
+/// <summary>
+/// Declares the generated bootstrap type for languages without compiler-emitted module initializers
+/// (such as Visual Basic and F#). <see cref="LibrePlatform"/> invokes its static <c>Initialize()</c>
+/// method once before the first platform service lookup if no backend has been registered yet.
+/// </summary>
+[AttributeUsage(AttributeTargets.Assembly, AllowMultiple = false)]
+public sealed class LibrePlatformBootstrapAttribute : Attribute
+{
+    public LibrePlatformBootstrapAttribute(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)]
+        Type bootstrapType)
+    {
+        BootstrapType = bootstrapType ?? throw new ArgumentNullException(nameof(bootstrapType));
+    }
+
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)]
+    public Type BootstrapType { get; }
+}
+
 /// <summary>Process registration point for exactly one non-Windows WinForms backend.</summary>
 public static class LibrePlatform
 {
+    private static readonly Lock s_bootstrapLock = new();
     private static LibrePlatformServices? s_current;
+    private static bool s_entryAssemblyBootstrapAttempted;
+    [ThreadStatic]
+    private static bool s_bootstrappingEntryAssembly;
 
-    public static bool IsRegistered => Volatile.Read(ref s_current) is not null;
+    public static bool IsRegistered
+    {
+        get
+        {
+            if (Volatile.Read(ref s_current) is not null)
+            {
+                return true;
+            }
+
+            EnsureEntryAssemblyBootstrapped();
+            return Volatile.Read(ref s_current) is not null;
+        }
+    }
 
     public static LibrePlatformServices Current
-        => Volatile.Read(ref s_current)
-            ?? throw new InvalidOperationException("No LibreWinForms platform backend is registered.");
+    {
+        get
+        {
+            LibrePlatformServices? current = Volatile.Read(ref s_current);
+            if (current is not null)
+            {
+                return current;
+            }
+
+            EnsureEntryAssemblyBootstrapped();
+            return Volatile.Read(ref s_current)
+                ?? throw new InvalidOperationException("No LibreWinForms platform backend is registered.");
+        }
+    }
 
     public static void Register(LibrePlatformServices services)
     {
@@ -548,6 +599,67 @@ public static class LibrePlatform
         if (Interlocked.CompareExchange(ref s_current, services, null) is not null)
         {
             throw new InvalidOperationException("A LibreWinForms platform backend is already registered.");
+        }
+    }
+
+    private static bool TryInvokeAssemblyBootstrap(Assembly? assembly)
+    {
+        if (assembly is null)
+        {
+            return false;
+        }
+
+        LibrePlatformBootstrapAttribute? attribute = assembly.GetCustomAttribute<LibrePlatformBootstrapAttribute>();
+        if (attribute is null)
+        {
+            return false;
+        }
+
+        MethodInfo initialize = attribute.BootstrapType.GetMethod(
+            "Initialize",
+            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static,
+            binder: null,
+            types: Type.EmptyTypes,
+            modifiers: null)
+            ?? throw new InvalidOperationException(
+                $"LibreWinForms bootstrap type '{attribute.BootstrapType.FullName}' does not define a parameterless static Initialize() method.");
+
+        try
+        {
+            initialize.Invoke(null, null);
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException is not null)
+        {
+            ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+        }
+
+        return true;
+    }
+
+    private static void EnsureEntryAssemblyBootstrapped()
+    {
+        if (Volatile.Read(ref s_entryAssemblyBootstrapAttempted) || s_bootstrappingEntryAssembly)
+        {
+            return;
+        }
+
+        lock (s_bootstrapLock)
+        {
+            if (Volatile.Read(ref s_current) is not null || s_entryAssemblyBootstrapAttempted || s_bootstrappingEntryAssembly)
+            {
+                return;
+            }
+
+            s_bootstrappingEntryAssembly = true;
+            try
+            {
+                TryInvokeAssemblyBootstrap(Assembly.GetEntryAssembly());
+            }
+            finally
+            {
+                s_entryAssemblyBootstrapAttempted = true;
+                s_bootstrappingEntryAssembly = false;
+            }
         }
     }
 }

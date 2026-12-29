@@ -4,9 +4,9 @@
        selecting its portable framework, even though the Forms request is kept. -->
   <PropertyGroup>
     <LibreWinFormsUseSystemWindowsForms Condition="'$(LibreWinFormsUseSystemWindowsForms)' == '' And ('$(UseWindowsForms)' == 'true' Or ('$(UseWindowsForms)' == '' And '$(LibreWinFormsRequestedUseWindowsForms)' == 'true'))">true</LibreWinFormsUseSystemWindowsForms>
-    <!-- The one-line C# application SDK owns portable Forms initialization by
-         default. Libraries and explicit caller opt-outs retain their old policy. -->
-    <LibreWinFormsUseSystemWindowsForms Condition="'$(LibreWinFormsUseSystemWindowsForms)' == '' And '$(UseWindowsForms)' == '' And '$(LibreWinFormsRequestedUseWindowsForms)' == '' And '$(MSBuildProjectExtension)' == '.csproj' And ('$(OutputType)' == 'Exe' Or '$(OutputType)' == 'WinExe')">true</LibreWinFormsUseSystemWindowsForms>
+    <!-- The one-line application SDK owns portable Forms initialization by
+         default for C#, Visual Basic, and F#. Libraries and explicit caller opt-outs retain their old policy. -->
+    <LibreWinFormsUseSystemWindowsForms Condition="'$(LibreWinFormsUseSystemWindowsForms)' == '' And '$(UseWindowsForms)' == '' And '$(LibreWinFormsRequestedUseWindowsForms)' == '' And ('$(MSBuildProjectExtension)' == '.csproj' Or '$(MSBuildProjectExtension)' == '.vbproj' Or '$(MSBuildProjectExtension)' == '.fsproj') And ('$(OutputType)' == 'Exe' Or '$(OutputType)' == 'WinExe')">true</LibreWinFormsUseSystemWindowsForms>
     <LibreWinFormsUseSystemWindowsForms Condition="'$(LibreWinFormsUseSystemWindowsForms)' == ''">false</LibreWinFormsUseSystemWindowsForms>
     <LibreWinFormsGenerateApplicationBootstrap Condition="'$(LibreWinFormsGenerateApplicationBootstrap)' == '' And '$(LibreWinFormsUseSystemWindowsForms)' == 'true'">true</LibreWinFormsGenerateApplicationBootstrap>
     <LibreWinFormsGenerateApplicationBootstrap Condition="'$(LibreWinFormsGenerateApplicationBootstrap)' == ''">false</LibreWinFormsGenerateApplicationBootstrap>
