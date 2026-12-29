@@ -1900,6 +1900,8 @@ public partial class Form : ContainerControl
 
     private void SetScreenCaptureModeInternal(ScreenCaptureMode value)
     {
+        // Outside Windows nothing keeps a window out of screenshots; the value is only kept.
+#if !LIBREWINFORMS_PORTABLE
         // Always reset to NONE before setting new affinity.
         PInvoke.SetWindowDisplayAffinity(HWND, WINDOW_DISPLAY_AFFINITY.WDA_NONE);
 
@@ -1912,6 +1914,7 @@ public partial class Form : ContainerControl
         };
 
         PInvoke.SetWindowDisplayAffinity(HWND, affinity);
+#endif
     }
 
     /// <summary>

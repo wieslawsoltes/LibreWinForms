@@ -255,10 +255,12 @@ public partial class ListBox : ListControl
                 {
                     RecreateHandle();
                 }
+#if !LIBREWINFORMS_PORTABLE
                 else if (IsHandleCreated)
                 {
                     PInvokeCore.SendMessage(this, PInvoke.LB_SETCOLUMNWIDTH, (WPARAM)_columnWidth);
                 }
+#endif
             }
         }
     }
