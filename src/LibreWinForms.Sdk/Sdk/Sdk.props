@@ -23,6 +23,7 @@
     <LibreWinFormsCanonicalPackageVersion Condition="'$(LibreWinFormsCanonicalPackageVersion)' == ''">$(LibreWinFormsVersion)</LibreWinFormsCanonicalPackageVersion>
     <LibreWinFormsProGpuBackendPackageVersion Condition="'$(LibreWinFormsProGpuBackendPackageVersion)' == '' And '$(LibreWinFormsPackagedProGpuBackendVersion)' != ''">$(LibreWinFormsPackagedProGpuBackendVersion)</LibreWinFormsProGpuBackendPackageVersion>
     <LibreWinFormsProGpuBackendPackageVersion Condition="'$(LibreWinFormsProGpuBackendPackageVersion)' == ''">$(LibreWinFormsVersion)</LibreWinFormsProGpuBackendPackageVersion>
+    <LibreWinFormsFerroUiBackendPackageVersion Condition="'$(LibreWinFormsFerroUiBackendPackageVersion)' == '' And '$(LibreWinFormsPackagedFerroUiBackendVersion)' != ''">$(LibreWinFormsPackagedFerroUiBackendVersion)</LibreWinFormsFerroUiBackendPackageVersion>
     <LibreWinFormsFerroUiBackendPackageVersion Condition="'$(LibreWinFormsFerroUiBackendPackageVersion)' == ''">$(LibreWinFormsVersion)</LibreWinFormsFerroUiBackendPackageVersion>
     <LibreWinFormsSystemConfigurationConfigurationManagerVersion Condition="'$(LibreWinFormsSystemConfigurationConfigurationManagerVersion)' == ''">11.0.0-preview.5.26302.115</LibreWinFormsSystemConfigurationConfigurationManagerVersion>
     <LibreWinFormsSystemFormatsNrbfVersion Condition="'$(LibreWinFormsSystemFormatsNrbfVersion)' == ''">11.0.0-preview.5.26302.115</LibreWinFormsSystemFormatsNrbfVersion>

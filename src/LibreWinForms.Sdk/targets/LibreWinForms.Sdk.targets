@@ -10,8 +10,14 @@
           Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsReferenceMode)' == 'Project' And '$(LibreWinFormsSourceRoot)' != '' And Exists('$(LibreWinFormsSourceRoot)eng/LibreWinForms.XlibRuntime.targets')" />
   <Import Project="$(LibreWinFormsSourceRoot)eng/LibreWinForms.NativeRuntime.targets"
           Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsReferenceMode)' == 'Project' And '$(LibreWinFormsSourceRoot)' != '' And Exists('$(LibreWinFormsSourceRoot)eng/LibreWinForms.NativeRuntime.targets')" />
+  <PropertyGroup>
+    <LibreWinFormsRenderingBackend Condition="'$(LibreWinFormsRenderingBackend)' == '' And '$(LibreWinFormsPlatform)' == 'FerroUI'">Auto</LibreWinFormsRenderingBackend>
+    <LibreWinFormsRenderingBackend Condition="'$(LibreWinFormsRenderingBackend)' == ''">ProGPU</LibreWinFormsRenderingBackend>
+  </PropertyGroup>
+
   <PropertyGroup Condition="'$(LibreWinFormsPlatform)' == 'FerroUI'">
     <LibreWinFormsWindowBackend Condition="'$(LibreWinFormsWindowBackend)' == ''">Auto</LibreWinFormsWindowBackend>
+    <LibreWinFormsFerroUiBackendPackageVersion Condition="'$(LibreWinFormsFerroUiBackendPackageVersion)' == '' And '$(LibreWinFormsPackagedFerroUiBackendVersion)' != ''">$(LibreWinFormsPackagedFerroUiBackendVersion)</LibreWinFormsFerroUiBackendPackageVersion>
     <LibreWinFormsFerroUiBackendPackageVersion Condition="'$(LibreWinFormsFerroUiBackendPackageVersion)' == ''">$(LibreWinFormsVersion)</LibreWinFormsFerroUiBackendPackageVersion>
     <_LibreWinFormsFerroWindowEnum Condition="'$(LibreWinFormsWindowBackend)' == 'Auto'">Auto</_LibreWinFormsFerroWindowEnum>
     <_LibreWinFormsFerroWindowEnum Condition="'$(LibreWinFormsWindowBackend)' == 'Headless'">Headless</_LibreWinFormsFerroWindowEnum>

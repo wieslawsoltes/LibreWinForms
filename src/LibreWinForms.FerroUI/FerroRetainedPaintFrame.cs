@@ -3,8 +3,13 @@
 
 using System.Buffers;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Arm;
+using System.Runtime.Intrinsics.X86;
 using FerroUI.Host.Interop;
 using LibreWinForms.Drawing.Abstractions;
 using LibreWinForms.Platform;
@@ -41,10 +46,14 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
     private readonly FerroSceneWriter _fallbackWriter;
     private readonly Func<LibreRectangle, FerroGraphicsSurface?>? _graphicsSurfaceFactory;
     private readonly FerroRenderer? _renderer;
+    private readonly double _scale;
+    private readonly LibreRectangle[] _dirtyRectangles;
     private readonly HashSet<LibreHandle> _visited = [];
     private readonly List<uint> _orderedVisualIds = [];
     private FerroDrawingCommandSink? _fallbackSink;
     private FerroGraphicsSurface? _fallbackSurface;
+    private ILibreVectorRecordingSession? _fallbackVectorSession;
+    private bool _ownsFallbackSurface;
     private bool _fallbackStarted;
     private int _repaintedLayers;
     private int _reusedLayers;
@@ -57,7 +66,9 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
         LibreRectangle surfaceBounds,
         LibreRectangle dirtyRectangle,
         Func<LibreRectangle, FerroGraphicsSurface?>? graphicsSurfaceFactory,
-        FerroRenderer? renderer)
+        FerroRenderer? renderer,
+        double scale = 1d,
+        LibreRectangle[]? dirtyRectangles = null)
     {
         _tree = tree ?? throw new ArgumentNullException(nameof(tree));
         _frameWriter = frameWriter ?? throw new ArgumentNullException(nameof(frameWriter));
@@ -66,6 +77,8 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
         DirtyRectangle = dirtyRectangle;
         _graphicsSurfaceFactory = graphicsSurfaceFactory;
         _renderer = renderer;
+        _scale = double.IsFinite(scale) && scale > 0d ? Math.Clamp(scale, 0.5d, 4d) : 1d;
+        _dirtyRectangles = dirtyRectangles is { Length: > 0 } ? dirtyRectangles : [dirtyRectangle];
     }
 
     public LibreRectangle SurfaceBounds { get; }
@@ -96,10 +109,35 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
         get
         {
             ObjectDisposedException.ThrowIf(_completed, this);
+            if (_fallbackVectorSession is not null)
+            {
+                return _fallbackVectorSession.Graphics;
+            }
+
             if (_fallbackSurface is null)
             {
                 EnsureFallbackStarted();
-                _fallbackSurface = CreateGraphicsSurface(SurfaceBounds);
+                if (_graphicsSurfaceFactory is not null)
+                {
+                    _fallbackSurface = CreateGraphicsSurface(SurfaceBounds);
+                    _ownsFallbackSurface = true;
+                }
+                else if (_renderer is not null
+                    && _tree.AcquireReusableFallbackVectorSession(
+                        Math.Max(1, SurfaceBounds.Width),
+                        Math.Max(1, SurfaceBounds.Height)) is { } vectorSession)
+                {
+                    _fallbackVectorSession = vectorSession;
+                    return _fallbackVectorSession.Graphics;
+                }
+                else
+                {
+                    _fallbackSurface = _tree.AcquireReusableFallbackSurface(
+                        Math.Max(1, SurfaceBounds.Width),
+                        Math.Max(1, SurfaceBounds.Height),
+                        _scale);
+                    _ownsFallbackSurface = false;
+                }
             }
 
             return _fallbackSurface.Graphics;
@@ -132,7 +170,7 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
             target,
             bounds,
             clipRectangle,
-            DirtyRectangle,
+            _dirtyRectangles,
             _orderedVisualIds);
 
         if (!result.NeedsRepaint)
@@ -149,7 +187,9 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
             _frameWriter,
             bounds,
             clipRectangle,
-            _renderer);
+            result.PartialLocalDirtyRect,
+            _renderer,
+            _scale);
     }
 
     internal void Complete()
@@ -161,7 +201,18 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
 
         _completed = true;
 
-        if (_fallbackSurface is not null)
+        if (_fallbackVectorSession is not null)
+        {
+            if (_renderer is not null)
+            {
+                List<IDisposable> activeResources = _tree.SwapFallbackFrameResources();
+                FerroVectorDrawSink sink = new(_fallbackWriter, _renderer, _tree, activeResources);
+                _fallbackVectorSession.ReplayTo(sink);
+            }
+
+            _fallbackVectorSession = null;
+        }
+        else if (_fallbackSurface is not null)
         {
             if (_renderer is not null)
             {
@@ -182,8 +233,13 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
                 }
             }
 
-            _fallbackSurface.Dispose();
+            if (_ownsFallbackSurface)
+            {
+                _fallbackSurface.Dispose();
+            }
+
             _fallbackSurface = null;
+            _ownsFallbackSurface = false;
         }
 
         _fallbackSink?.Dispose();
@@ -206,6 +262,8 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
         }
     }
 
+    internal bool HasCustomGraphicsSurfaceFactory => _graphicsSurfaceFactory is not null;
+
     internal FerroGraphicsSurface CreateGraphicsSurface(LibreRectangle bounds)
     {
         FerroGraphicsSurface? custom = _graphicsSurfaceFactory?.Invoke(bounds);
@@ -216,7 +274,8 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
 
         return FerroGraphicsSurface.CreateBitmapBacked(
             Math.Max(1, bounds.Width),
-            Math.Max(1, bounds.Height));
+            Math.Max(1, bounds.Height),
+            scale: _scale);
     }
 
     private sealed class RecordingFerroPaintLayer : IFerroPaintLayer
@@ -226,9 +285,14 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
         private readonly FerroSceneWriter _writer;
         private readonly LibreRectangle _bounds;
         private readonly LibreRectangle _clipRectangle;
+        private readonly LibreRectangle? _partialLocalDirtyRect;
         private readonly FerroRenderer? _renderer;
+        private readonly double _scale;
         private readonly FerroDrawingCommandSink _sink;
         private FerroGraphicsSurface? _surface;
+        private ILibreVectorRecordingSession? _vectorSession;
+        private bool _ownsSurface;
+        private bool _usedPartialDirty;
         private int _disposed;
 
         internal RecordingFerroPaintLayer(
@@ -237,14 +301,18 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
             FerroSceneWriter writer,
             LibreRectangle bounds,
             LibreRectangle clipRectangle,
-            FerroRenderer? renderer)
+            LibreRectangle? partialLocalDirtyRect,
+            FerroRenderer? renderer,
+            double scale)
         {
             _owner = owner;
             _state = state;
             _writer = writer;
             _bounds = bounds;
             _clipRectangle = clipRectangle;
+            _partialLocalDirtyRect = partialLocalDirtyRect;
             _renderer = renderer;
+            _scale = scale;
             _sink = new FerroDrawingCommandSink(writer, ownsWriter: false);
         }
 
@@ -263,14 +331,73 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
                     return null;
                 }
 
+                if (_vectorSession is not null)
+                {
+                    return _vectorSession.Graphics;
+                }
+
                 if (_surface is null)
                 {
-                    _surface = _owner.CreateGraphicsSurface(_bounds);
-                    _surface.Graphics.SetClip(new RectangleF(
+                    RectangleF localClip = new(
                         _clipRectangle.X - _bounds.X,
                         _clipRectangle.Y - _bounds.Y,
                         _clipRectangle.Width,
-                        _clipRectangle.Height));
+                        _clipRectangle.Height);
+
+                    if (!_owner.HasCustomGraphicsSurfaceFactory
+                        && _renderer is not null
+                        && _state.AcquireReusableVectorSession(
+                            Math.Max(1, _bounds.Width),
+                            Math.Max(1, _bounds.Height)) is { } vectorSession)
+                    {
+                        _vectorSession = vectorSession;
+                        _vectorSession.Graphics.SetClip(localClip);
+                        return _vectorSession.Graphics;
+                    }
+
+                    if (_owner.HasCustomGraphicsSurfaceFactory)
+                    {
+                        _surface = _owner.CreateGraphicsSurface(_bounds);
+                        _ownsSurface = true;
+                        _usedPartialDirty = false;
+                        _surface.Graphics.SetClip(localClip);
+                    }
+                    else
+                    {
+                        _surface = _state.AcquireReusableSurface(
+                            Math.Max(1, _bounds.Width),
+                            Math.Max(1, _bounds.Height),
+                            _scale,
+                            out bool reusedExisting);
+                        _ownsSurface = false;
+
+                        if (reusedExisting && _state.HasPaintedContent && _partialLocalDirtyRect is { } dirty)
+                        {
+                            RectangleF dirtyF = new(dirty.X, dirty.Y, dirty.Width, dirty.Height);
+                            RectangleF effectiveClip = RectangleF.Intersect(localClip, dirtyF);
+                            if (effectiveClip.Width > 0f && effectiveClip.Height > 0f)
+                            {
+                                _surface.PrepareForPartialReuse(effectiveClip);
+                                _usedPartialDirty = true;
+                            }
+                            else
+                            {
+                                _surface.PrepareForReuse();
+                                _surface.Graphics.SetClip(localClip);
+                                _usedPartialDirty = false;
+                            }
+                        }
+                        else
+                        {
+                            if (reusedExisting)
+                            {
+                                _surface.PrepareForReuse();
+                            }
+
+                            _surface.Graphics.SetClip(localClip);
+                            _usedPartialDirty = false;
+                        }
+                    }
                 }
 
                 return _surface.Graphics;
@@ -284,29 +411,43 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
                 return;
             }
 
-            if (_surface is not null)
+            if (_vectorSession is not null)
             {
                 if (_renderer is not null)
                 {
-                    FerroBitmap? uploaded = _surface.UploadToFerroBitmap(_renderer);
-                    _state.ReplaceOwnedBitmap(uploaded);
-                    if (uploaded is not null)
-                    {
-                        _writer.DrawBitmap(
-                            uploaded,
-                            0f,
-                            0f,
-                            _surface.Width,
-                            _surface.Height,
-                            0f,
-                            0f,
-                            _bounds.Width,
-                            _bounds.Height);
-                    }
+                    _owner._tree.RetireResources(_state.ActiveVectorResources);
+                    FerroVectorDrawSink vectorSink = new(
+                        _writer,
+                        _renderer,
+                        _owner._tree,
+                        _state.ActiveVectorResources);
+                    _vectorSession.ReplayTo(vectorSink);
                 }
 
-                _surface.Dispose();
+                _state.HasPaintedContent = true;
+                _vectorSession = null;
+            }
+            else if (_surface is not null)
+            {
+                if (_renderer is not null)
+                {
+                    _surface.EmitLayerToSceneWriter(
+                        _writer,
+                        _renderer,
+                        _state,
+                        _bounds,
+                        _usedPartialDirty ? _partialLocalDirtyRect : null);
+                }
+
+                _state.HasPaintedContent = true;
+
+                if (_ownsSurface)
+                {
+                    _surface.Dispose();
+                }
+
                 _surface = null;
+                _ownsSurface = false;
             }
 
             _sink.Dispose();
@@ -328,6 +469,388 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
         {
         }
     }
+
+    private sealed class FerroVectorDrawSink(
+        FerroSceneWriter writer,
+        FerroRenderer renderer,
+        FerroRetainedSceneTree tree,
+        List<IDisposable> activeResources) : ILibreVectorDrawSink
+    {
+        public void DrawRect(
+            float x,
+            float y,
+            float width,
+            float height,
+            float rx,
+            float ry,
+            uint fillRgba8,
+            uint strokeRgba8,
+            float strokeWidth)
+            => writer.DrawRect(x, y, width, height, rx, ry, fillRgba8, strokeRgba8, strokeWidth);
+
+        public void DrawLinearGradientRect(
+            float x,
+            float y,
+            float width,
+            float height,
+            float rx,
+            float ry,
+            float x0,
+            float y0,
+            float x1,
+            float y1,
+            ReadOnlySpan<LibreVectorGradientStop> stops)
+        {
+            if (stops.IsEmpty)
+            {
+                return;
+            }
+
+            FerroHostGradientStop[]? rented = null;
+            Span<FerroHostGradientStop> buf = stops.Length <= 16
+                ? stackalloc FerroHostGradientStop[stops.Length]
+                : (rented = ArrayPool<FerroHostGradientStop>.Shared.Rent(stops.Length)).AsSpan(0, stops.Length);
+            try
+            {
+                for (int i = 0; i < stops.Length; i++)
+                {
+                    buf[i] = new FerroHostGradientStop(stops[i].Offset, stops[i].Rgba8);
+                }
+
+                writer.DrawLinearGradientRect(x, y, width, height, rx, ry, x0, y0, x1, y1, buf);
+            }
+            finally
+            {
+                if (rented is not null)
+                {
+                    ArrayPool<FerroHostGradientStop>.Shared.Return(rented);
+                }
+            }
+        }
+
+        public void DrawRadialGradientRect(
+            float x,
+            float y,
+            float width,
+            float height,
+            float rx,
+            float ry,
+            float centerX,
+            float centerY,
+            float originX,
+            float originY,
+            float radiusX,
+            float radiusY,
+            ReadOnlySpan<LibreVectorGradientStop> stops,
+            LibreVectorGradientSpread spread)
+        {
+            if (stops.IsEmpty)
+            {
+                return;
+            }
+
+            FerroHostGradientStop[]? rented = null;
+            Span<FerroHostGradientStop> buf = stops.Length <= 16
+                ? stackalloc FerroHostGradientStop[stops.Length]
+                : (rented = ArrayPool<FerroHostGradientStop>.Shared.Rent(stops.Length)).AsSpan(0, stops.Length);
+            try
+            {
+                for (int i = 0; i < stops.Length; i++)
+                {
+                    buf[i] = new FerroHostGradientStop(stops[i].Offset, stops[i].Rgba8);
+                }
+
+                writer.DrawRadialGradientRect(
+                    x,
+                    y,
+                    width,
+                    height,
+                    rx,
+                    ry,
+                    centerX,
+                    centerY,
+                    originX,
+                    originY,
+                    radiusX,
+                    radiusY,
+                    buf,
+                    (FerroHostGradientSpread)(uint)spread);
+            }
+            finally
+            {
+                if (rented is not null)
+                {
+                    ArrayPool<FerroHostGradientStop>.Shared.Return(rented);
+                }
+            }
+        }
+
+        public void DrawEllipse(
+            float centerX,
+            float centerY,
+            float radiusX,
+            float radiusY,
+            uint fillRgba8,
+            uint strokeRgba8,
+            float strokeWidth)
+            => writer.DrawEllipse(centerX, centerY, radiusX, radiusY, fillRgba8, strokeRgba8, strokeWidth);
+
+        public void DrawLine(
+            float x1,
+            float y1,
+            float x2,
+            float y2,
+            uint strokeRgba8,
+            float strokeWidth,
+            LibreVectorLineCap cap)
+            => writer.DrawLine(x1, y1, x2, y2, strokeRgba8, strokeWidth, (FerroHostLineCap)(uint)cap);
+
+        public void DrawPath(
+            ReadOnlySpan<LibreVectorPathVerb> verbs,
+            ReadOnlySpan<float> coords,
+            LibreVectorFillRule fillRule,
+            uint fillRgba8,
+            uint strokeRgba8,
+            float strokeWidth,
+            LibreVectorLineCap cap,
+            LibreVectorLineJoin join,
+            float miterLimit,
+            float dashOffset,
+            ReadOnlySpan<float> dashes)
+        {
+            if (verbs.IsEmpty)
+            {
+                return;
+            }
+
+            ReadOnlySpan<FerroHostPathVerb> hostVerbs = MemoryMarshal.Cast<LibreVectorPathVerb, FerroHostPathVerb>(verbs);
+            FerroGeometry geom = renderer.CreatePathGeometry(hostVerbs, coords, (FerroHostFillRule)(uint)fillRule);
+            activeResources.Add(geom);
+
+            bool hasExtendedStroke = strokeRgba8 != 0u
+                && strokeWidth > 0f
+                && (!dashes.IsEmpty || cap != LibreVectorLineCap.Flat || join != LibreVectorLineJoin.Miter);
+            if (hasExtendedStroke)
+            {
+                if (fillRgba8 != 0u)
+                {
+                    writer.DrawGeometry(geom.Handle, fillRgba8, 0u, 0f);
+                }
+
+                writer.DrawStrokeGeometryExt(
+                    geom.Handle,
+                    strokeRgba8,
+                    strokeWidth,
+                    (FerroHostLineCap)(uint)cap,
+                    (FerroHostLineJoin)(uint)join,
+                    miterLimit,
+                    dashOffset,
+                    dashes);
+            }
+            else
+            {
+                writer.DrawGeometry(geom.Handle, fillRgba8, strokeRgba8, strokeWidth);
+            }
+        }
+
+        public void DrawLinearGradientPath(
+            ReadOnlySpan<LibreVectorPathVerb> verbs,
+            ReadOnlySpan<float> coords,
+            LibreVectorFillRule fillRule,
+            float x0,
+            float y0,
+            float x1,
+            float y1,
+            ReadOnlySpan<LibreVectorGradientStop> stops,
+            LibreVectorGradientSpread spread)
+        {
+            if (verbs.IsEmpty || stops.IsEmpty)
+            {
+                return;
+            }
+
+            ReadOnlySpan<FerroHostPathVerb> hostVerbs = MemoryMarshal.Cast<LibreVectorPathVerb, FerroHostPathVerb>(verbs);
+            FerroGeometry geom = renderer.CreatePathGeometry(hostVerbs, coords, (FerroHostFillRule)(uint)fillRule);
+            activeResources.Add(geom);
+
+            FerroHostGradientStop[]? rented = null;
+            Span<FerroHostGradientStop> buf = stops.Length <= 16
+                ? stackalloc FerroHostGradientStop[stops.Length]
+                : (rented = ArrayPool<FerroHostGradientStop>.Shared.Rent(stops.Length)).AsSpan(0, stops.Length);
+            try
+            {
+                for (int i = 0; i < stops.Length; i++)
+                {
+                    buf[i] = new FerroHostGradientStop(stops[i].Offset, stops[i].Rgba8);
+                }
+
+                writer.DrawLinearGradientGeometry(
+                    geom.Handle,
+                    x0,
+                    y0,
+                    x1,
+                    y1,
+                    buf,
+                    (FerroHostGradientSpread)(uint)spread);
+            }
+            finally
+            {
+                if (rented is not null)
+                {
+                    ArrayPool<FerroHostGradientStop>.Shared.Return(rented);
+                }
+            }
+        }
+
+        public void DrawRadialGradientPath(
+            ReadOnlySpan<LibreVectorPathVerb> verbs,
+            ReadOnlySpan<float> coords,
+            LibreVectorFillRule fillRule,
+            float centerX,
+            float centerY,
+            float originX,
+            float originY,
+            float radiusX,
+            float radiusY,
+            ReadOnlySpan<LibreVectorGradientStop> stops,
+            LibreVectorGradientSpread spread)
+        {
+            if (verbs.IsEmpty || stops.IsEmpty)
+            {
+                return;
+            }
+
+            ReadOnlySpan<FerroHostPathVerb> hostVerbs = MemoryMarshal.Cast<LibreVectorPathVerb, FerroHostPathVerb>(verbs);
+            FerroGeometry geom = renderer.CreatePathGeometry(hostVerbs, coords, (FerroHostFillRule)(uint)fillRule);
+            activeResources.Add(geom);
+
+            FerroHostGradientStop[]? rented = null;
+            Span<FerroHostGradientStop> buf = stops.Length <= 16
+                ? stackalloc FerroHostGradientStop[stops.Length]
+                : (rented = ArrayPool<FerroHostGradientStop>.Shared.Rent(stops.Length)).AsSpan(0, stops.Length);
+            try
+            {
+                for (int i = 0; i < stops.Length; i++)
+                {
+                    buf[i] = new FerroHostGradientStop(stops[i].Offset, stops[i].Rgba8);
+                }
+
+                writer.DrawRadialGradientGeometry(
+                    geom.Handle,
+                    centerX,
+                    centerY,
+                    originX,
+                    originY,
+                    radiusX,
+                    radiusY,
+                    buf,
+                    (FerroHostGradientSpread)(uint)spread);
+            }
+            finally
+            {
+                if (rented is not null)
+                {
+                    ArrayPool<FerroHostGradientStop>.Shared.Return(rented);
+                }
+            }
+        }
+
+        public void DrawText(
+            float x,
+            float baselineY,
+            ReadOnlySpan<char> text,
+            float fontSize,
+            uint rgba8,
+            float maxWidth,
+            ReadOnlySpan<char> family,
+            uint weight,
+            uint slant)
+            => writer.DrawText(x, baselineY, text, fontSize, rgba8, maxWidth, family, weight, slant);
+
+        public void DrawPositionedGlyphRun(
+            object fontCacheKey,
+            ReadOnlySpan<byte> fontBytes,
+            uint faceIndex,
+            float fontSize,
+            ReadOnlySpan<ushort> glyphIds,
+            ReadOnlySpan<float> advances,
+            ReadOnlySpan<float> offsetsXy,
+            float baselineX,
+            float baselineY,
+            uint rgba8)
+        {
+            if (glyphIds.IsEmpty || fontBytes.IsEmpty)
+            {
+                return;
+            }
+
+            FerroFont font = tree.GetOrLoadFont(renderer, fontCacheKey, fontBytes, faceIndex);
+            FerroGlyphRun run = renderer.CreatePositionedGlyphRun(
+                font,
+                fontSize,
+                glyphIds,
+                advances,
+                offsetsXy,
+                baselineX,
+                baselineY);
+            activeResources.Add(run);
+            writer.DrawGlyphRun(run.Handle, 0f, 0f, rgba8);
+        }
+
+        public void DrawTexture(
+            object textureCacheKey,
+            uint textureGeneration,
+            int width,
+            int height,
+            Func<byte[]> readRgbaPixels,
+            float srcX,
+            float srcY,
+            float srcWidth,
+            float srcHeight,
+            float dstX,
+            float dstY,
+            float dstWidth,
+            float dstHeight,
+            float opacity)
+        {
+            FerroBitmap bmp = tree.GetOrUploadTexture(
+                renderer,
+                textureCacheKey,
+                textureGeneration,
+                width,
+                height,
+                readRgbaPixels);
+            writer.DrawBitmap(bmp.Handle, srcX, srcY, srcWidth, srcHeight, dstX, dstY, dstWidth, dstHeight, opacity);
+        }
+
+        public void PushClipRect(float x, float y, float width, float height, float rx = 0f, float ry = 0f)
+            => writer.PushClipRect(x, y, width, height, rx, ry);
+
+        public void PushClipPath(ReadOnlySpan<LibreVectorPathVerb> verbs, ReadOnlySpan<float> coords, LibreVectorFillRule fillRule)
+        {
+            if (verbs.IsEmpty)
+            {
+                return;
+            }
+
+            ReadOnlySpan<FerroHostPathVerb> hostVerbs = MemoryMarshal.Cast<LibreVectorPathVerb, FerroHostPathVerb>(verbs);
+            FerroGeometry geom = renderer.CreatePathGeometry(hostVerbs, coords, (FerroHostFillRule)(uint)fillRule);
+            activeResources.Add(geom);
+            writer.PushClipGeometry(geom.Handle);
+        }
+
+        public void PushTransform(float m11, float m12, float m21, float m22, float m31, float m32)
+            => writer.PushTransform(m11, m12, m21, m22, m31, m32);
+
+        public void PushOpacity(float opacity)
+            => writer.PushOpacity(opacity);
+
+        public void PushBlendMode(uint blendMode)
+            => writer.PushBlendMode((FerroHostBlendMode)blendMode);
+
+        public void Pop(uint count = 1u)
+            => writer.Pop(count);
+    }
 }
 
 /// <summary>
@@ -339,33 +862,113 @@ public sealed class FerroGraphicsSurface : IDisposable
     private readonly Bitmap _bitmap;
     private readonly Graphics _graphics;
     private readonly Action<FerroGraphicsSurface>? _onDispose;
+    private readonly double _scale;
+    private byte[]? _rgbaBuffer;
+    private GCHandle _rgbaHandle;
+    private BitmapData? _fullLockData;
+    private byte[]? _subRectScratch;
+    private GCHandle _subRectHandle;
+    private BitmapData? _subRectLockData;
+    private bool _hasValidRgbaCache;
     private int _disposed;
 
-    private FerroGraphicsSurface(Bitmap bitmap, Graphics graphics, Action<FerroGraphicsSurface>? onDispose)
+    private FerroGraphicsSurface(Bitmap bitmap, Graphics graphics, double scale, Action<FerroGraphicsSurface>? onDispose)
     {
         _bitmap = bitmap;
         _graphics = graphics;
+        _scale = scale;
         _onDispose = onDispose;
+    }
+
+    ~FerroGraphicsSurface()
+    {
+        ReleasePinnedBuffers();
     }
 
     public int Width => _bitmap.Width;
 
     public int Height => _bitmap.Height;
 
+    public double Scale => _scale;
+
     public Graphics Graphics => _graphics;
+
+    public bool MatchesSize(int logicalWidth, int logicalHeight, double scale)
+    {
+        double clamped = double.IsFinite(scale) && scale > 0d ? Math.Clamp(scale, 0.5d, 4d) : 1d;
+        int targetW = Math.Max(1, (int)Math.Ceiling(Math.Max(1, logicalWidth) * clamped));
+        int targetH = Math.Max(1, (int)Math.Ceiling(Math.Max(1, logicalHeight) * clamped));
+        return _bitmap.Width == targetW
+            && _bitmap.Height == targetH
+            && Math.Abs(_scale - clamped) < 0.001d;
+    }
+
+    /// <summary>Resets clip, transform, and clears pixels to transparent for zero-allocation surface reuse.</summary>
+    public void PrepareForReuse()
+    {
+        _graphics.ResetClip();
+        _graphics.ResetTransform();
+        _graphics.Clear(Color.Transparent);
+        if (Math.Abs(_scale - 1d) > 0.001d)
+        {
+            _graphics.ScaleTransform((float)_scale, (float)_scale);
+        }
+
+        _hasValidRgbaCache = false;
+    }
+
+    /// <summary>
+    /// Resets transform, sets clip to <paramref name="localDirtyClip"/>, and clears only that dirty
+    /// sub-rectangle so unchanged pixels on large retained containers stay untouched.
+    /// </summary>
+    internal void PrepareForPartialReuse(RectangleF localDirtyClip)
+    {
+        _graphics.ResetClip();
+        _graphics.ResetTransform();
+        if (Math.Abs(_scale - 1d) > 0.001d)
+        {
+            _graphics.ScaleTransform((float)_scale, (float)_scale);
+        }
+
+        _graphics.SetClip(localDirtyClip);
+        CompositingMode prevMode = _graphics.CompositingMode;
+        _graphics.CompositingMode = CompositingMode.SourceCopy;
+        try
+        {
+            using SolidBrush clearBrush = new(Color.Transparent);
+            _graphics.FillRectangle(clearBrush, localDirtyClip);
+        }
+        finally
+        {
+            _graphics.CompositingMode = prevMode;
+        }
+    }
 
     public static FerroGraphicsSurface CreateBitmapBacked(
         int width,
         int height,
-        Action<FerroGraphicsSurface>? onDispose = null)
+        Action<FerroGraphicsSurface>? onDispose = null,
+        double scale = 1d)
     {
-        int safeWidth = Math.Max(1, width);
-        int safeHeight = Math.Max(1, height);
+        double clamped = double.IsFinite(scale) && scale > 0d ? Math.Clamp(scale, 0.5d, 4d) : 1d;
+        int safeWidth = Math.Max(1, (int)Math.Ceiling(Math.Max(1, width) * clamped));
+        int safeHeight = Math.Max(1, (int)Math.Ceiling(Math.Max(1, height) * clamped));
         Bitmap bitmap = new(safeWidth, safeHeight, PixelFormat.Format32bppArgb);
         try
         {
+            if (Math.Abs(clamped - 1d) > 0.001d)
+            {
+                float dpi = (float)(96d * clamped);
+                bitmap.SetResolution(dpi, dpi);
+            }
+
             Graphics graphics = Graphics.FromImage(bitmap);
-            return new FerroGraphicsSurface(bitmap, graphics, onDispose);
+            if (Math.Abs(clamped - 1d) > 0.001d)
+            {
+                graphics.ScaleTransform((float)clamped, (float)clamped);
+            }
+
+            return new FerroGraphicsSurface(bitmap, graphics, clamped, onDispose);
         }
         catch
         {
@@ -375,10 +978,126 @@ public sealed class FerroGraphicsSurface : IDisposable
     }
 
     /// <summary>
-    /// Converts the bitmap's 32bpp BGRA pixels into tightly packed RGBA8 and uploads them into
-    /// a native <see cref="FerroBitmap"/> handle using a pooled staging buffer.
+    /// Fast-path layer emission into the <c>'FHS1'</c> scene writer:
+    /// uses caller-owned pinned <c>UserInputBuffer</c> <c>LockBits</c> (zero LOH allocation),
+    /// dirty-subrect locking on reused layers, and SIMD uniform-solid-color detection so solid
+    /// container controls emit a 32-byte <c>DrawRect</c> with zero GPU texture uploads.
     /// </summary>
-    public FerroBitmap? UploadToFerroBitmap(FerroRenderer renderer)
+    internal unsafe void EmitLayerToSceneWriter(
+        FerroSceneWriter writer,
+        FerroRenderer renderer,
+        FerroRetainedSceneTree.RetainedLayerState state,
+        LibreRectangle logicalBounds,
+        LibreRectangle? partialLocalDirtyRect)
+    {
+        int width = _bitmap.Width;
+        int height = _bitmap.Height;
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+
+        _graphics.Flush();
+
+        Rectangle? dirtyPx = partialLocalDirtyRect is { } dirtyLogical
+            ? ToClampedPixelRect(dirtyLogical, width, height, _scale)
+            : null;
+
+        // Ultra-fast path: container was previously a uniform solid color and only a sub-rect was touched.
+        // Lock ONLY the tiny dirty sub-rect (e.g. 44x32 = 5 KB instead of 36 MB!) and check if still uniform.
+        if (dirtyPx is { } subRect && state.UniformRgba8 is { } prevUniform)
+        {
+            int subStride = checked(subRect.Width * 4);
+            int subBytes = checked(subStride * subRect.Height);
+            byte[] scratch = EnsureSubRectScratch(subBytes, subStride);
+            LockBitsZeroAlloc(subRect, _subRectLockData!);
+            fixed (byte* p = scratch)
+            {
+                SwizzleBgraToRgbaRow(p, p, subBytes);
+                if (IsUniformRgba32(p, subBytes / 4, out uint subUniform) && subUniform == prevUniform)
+                {
+                    if ((prevUniform & 0xFFu) != 0u)
+                    {
+                        writer.DrawRect(0f, 0f, logicalBounds.Width, logicalBounds.Height, 0f, 0f, prevUniform, 0u, 0f);
+                    }
+
+                    return;
+                }
+            }
+
+            // Container stopped being uniform; fall through to full capture.
+            state.UniformRgba8 = null;
+            _hasValidRgbaCache = false;
+            dirtyPx = null;
+        }
+
+        int fullStride = checked(width * 4);
+        int totalBytes = checked(fullStride * height);
+        byte[] rgba = EnsureFullRgbaBuffer(totalBytes, fullStride);
+
+        if (dirtyPx is { } patchRect && _hasValidRgbaCache)
+        {
+            // Partial sub-rect lock & SIMD swizzle directly into the cached full RGBA buffer!
+            int patchStride = checked(patchRect.Width * 4);
+            int patchBytes = checked(patchStride * patchRect.Height);
+            byte[] scratch = EnsureSubRectScratch(patchBytes, patchStride);
+            LockBitsZeroAlloc(patchRect, _subRectLockData!);
+            fixed (byte* srcBase = scratch)
+            fixed (byte* dstBase = rgba)
+            {
+                int dstXBytes = patchRect.X * 4;
+                for (int y = 0; y < patchRect.Height; y++)
+                {
+                    byte* srcRow = srcBase + ((nint)y * patchStride);
+                    byte* dstRow = dstBase + ((nint)(patchRect.Y + y) * fullStride) + dstXBytes;
+                    SwizzleBgraToRgbaRow(srcRow, dstRow, patchStride);
+                }
+            }
+        }
+        else
+        {
+            LockBitsZeroAlloc(new Rectangle(0, 0, width, height), _fullLockData!);
+            fixed (byte* p = rgba)
+            {
+                SwizzleBgraToRgbaRow(p, p, totalBytes);
+                if (IsUniformRgba32(p, totalBytes / 4, out uint uniformRgba))
+                {
+                    state.UniformRgba8 = uniformRgba;
+                    state.ReplaceOwnedBitmap(null);
+                    _hasValidRgbaCache = true;
+                    if ((uniformRgba & 0xFFu) != 0u)
+                    {
+                        writer.DrawRect(0f, 0f, logicalBounds.Width, logicalBounds.Height, 0f, 0f, uniformRgba, 0u, 0f);
+                    }
+
+                    return;
+                }
+            }
+
+            state.UniformRgba8 = null;
+            _hasValidRgbaCache = true;
+        }
+
+        FerroBitmap uploaded = renderer.CreateBitmapRgba((uint)width, (uint)height, (uint)fullStride, rgba.AsSpan(0, totalBytes));
+        state.ReplaceOwnedBitmap(uploaded);
+        writer.DrawBitmap(
+            uploaded,
+            0f,
+            0f,
+            width,
+            height,
+            0f,
+            0f,
+            logicalBounds.Width,
+            logicalBounds.Height);
+    }
+
+    /// <summary>
+    /// Converts the bitmap's 32bpp BGRA pixels into tightly packed RGBA8 using caller-owned pinned
+    /// <c>UserInputBuffer</c> <c>LockBits</c> and in-place SIMD shuffles (zero LOH allocation) and
+    /// uploads into a native <see cref="FerroBitmap"/>.
+    /// </summary>
+    public unsafe FerroBitmap? UploadToFerroBitmap(FerroRenderer renderer)
     {
         ArgumentNullException.ThrowIfNull(renderer);
         int width = _bitmap.Width;
@@ -391,49 +1110,234 @@ public sealed class FerroGraphicsSurface : IDisposable
         _graphics.Flush();
         int dstStride = checked(width * 4);
         int totalBytes = checked(dstStride * height);
-        byte[] rgba = ArrayPool<byte>.Shared.Rent(totalBytes);
-        try
+        byte[] rgba = EnsureFullRgbaBuffer(totalBytes, dstStride);
+        LockBitsZeroAlloc(new Rectangle(0, 0, width, height), _fullLockData!);
+        fixed (byte* p = rgba)
         {
-            Rectangle rect = new(0, 0, width, height);
-            BitmapData data = _bitmap.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-            try
+            SwizzleBgraToRgbaRow(p, p, totalBytes);
+        }
+
+        _hasValidRgbaCache = true;
+        return renderer.CreateBitmapRgba((uint)width, (uint)height, (uint)dstStride, rgba.AsSpan(0, totalBytes));
+    }
+
+    private byte[] EnsureFullRgbaBuffer(int totalBytes, int stride)
+    {
+        if (_rgbaBuffer is null || _rgbaBuffer.Length < totalBytes)
+        {
+            if (_rgbaHandle.IsAllocated)
             {
-                int srcStride = data.Stride;
-                int absStride = Math.Abs(srcStride);
-                byte[] rowBuf = ArrayPool<byte>.Shared.Rent(absStride);
-                try
-                {
-                    for (int y = 0; y < height; y++)
-                    {
-                        nint rowPtr = data.Scan0 + (y * srcStride);
-                        Marshal.Copy(rowPtr, rowBuf, 0, dstStride);
-                        int dstRow = y * dstStride;
-                        for (int x = 0; x < dstStride; x += 4)
-                        {
-                            // Format32bppArgb in memory on little-endian is B, G, R, A -> swap to R, G, B, A.
-                            rgba[dstRow + x + 0] = rowBuf[x + 2];
-                            rgba[dstRow + x + 1] = rowBuf[x + 1];
-                            rgba[dstRow + x + 2] = rowBuf[x + 0];
-                            rgba[dstRow + x + 3] = rowBuf[x + 3];
-                        }
-                    }
-                }
-                finally
-                {
-                    ArrayPool<byte>.Shared.Return(rowBuf);
-                }
-            }
-            finally
-            {
-                _bitmap.UnlockBits(data);
+                _rgbaHandle.Free();
             }
 
-            return renderer.CreateBitmapRgba((uint)width, (uint)height, (uint)dstStride, rgba.AsSpan(0, totalBytes));
+            _rgbaBuffer = new byte[totalBytes];
+            _rgbaHandle = GCHandle.Alloc(_rgbaBuffer, GCHandleType.Pinned);
+            _fullLockData = new BitmapData
+            {
+                Scan0 = _rgbaHandle.AddrOfPinnedObject(),
+                Stride = stride,
+            };
+            _hasValidRgbaCache = false;
         }
-        finally
+        else
         {
-            ArrayPool<byte>.Shared.Return(rgba);
+            _fullLockData!.Stride = stride;
         }
+
+        return _rgbaBuffer;
+    }
+
+    private byte[] EnsureSubRectScratch(int requiredBytes, int stride)
+    {
+        if (_subRectScratch is null || _subRectScratch.Length < requiredBytes)
+        {
+            if (_subRectHandle.IsAllocated)
+            {
+                _subRectHandle.Free();
+            }
+
+            int allocBytes = Math.Max(requiredBytes, 64 * 1024);
+            _subRectScratch = new byte[allocBytes];
+            _subRectHandle = GCHandle.Alloc(_subRectScratch, GCHandleType.Pinned);
+            _subRectLockData = new BitmapData
+            {
+                Scan0 = _subRectHandle.AddrOfPinnedObject(),
+                Stride = stride,
+            };
+        }
+        else
+        {
+            _subRectLockData!.Stride = stride;
+        }
+
+        return _subRectScratch;
+    }
+
+    private void LockBitsZeroAlloc(Rectangle rect, BitmapData userData)
+    {
+        BitmapData locked = _bitmap.LockBits(
+            rect,
+            ImageLockMode.ReadOnly | ImageLockMode.UserInputBuffer,
+            PixelFormat.Format32bppArgb,
+            userData);
+        _bitmap.UnlockBits(locked);
+    }
+
+    private static Rectangle? ToClampedPixelRect(LibreRectangle logical, int pixelWidth, int pixelHeight, double scale)
+    {
+        int x1 = Math.Max(0, (int)Math.Floor(logical.X * scale) - 1);
+        int y1 = Math.Max(0, (int)Math.Floor(logical.Y * scale) - 1);
+        int x2 = Math.Min(pixelWidth, (int)Math.Ceiling(logical.Right * scale) + 1);
+        int y2 = Math.Min(pixelHeight, (int)Math.Ceiling(logical.Bottom * scale) + 1);
+        if (x2 <= x1 || y2 <= y1)
+        {
+            return null;
+        }
+
+        if (x1 == 0 && y1 == 0 && x2 == pixelWidth && y2 == pixelHeight)
+        {
+            return null;
+        }
+
+        return new Rectangle(x1, y1, x2 - x1, y2 - y1);
+    }
+
+    /// <summary>
+    /// Checks whether all RGBA8 pixels equal the first pixel; returns packed <c>0xRRGGBBAA</c>
+    /// matching <see cref="FerroSceneWriter.DrawRect"/> color encoding.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static unsafe bool IsUniformRgba32(byte* rgbaBytes, int pixelCount, out uint packedRgba8)
+    {
+        if (pixelCount <= 0)
+        {
+            packedRgba8 = 0u;
+            return true;
+        }
+
+        uint* pixels = (uint*)rgbaBytes;
+        uint first = pixels[0];
+        int i = 1;
+
+        if (Avx2.IsSupported && pixelCount >= 8)
+        {
+            Vector256<uint> expected = Vector256.Create(first);
+            int limit = pixelCount - 8;
+            for (; i <= limit; i += 8)
+            {
+                Vector256<uint> v = Avx.LoadVector256(pixels + i);
+                if (!Avx2.CompareEqual(v, expected).Equals(Vector256<uint>.AllBitsSet))
+                {
+                    packedRgba8 = 0u;
+                    return false;
+                }
+            }
+        }
+        else if (AdvSimd.Arm64.IsSupported && pixelCount >= 4)
+        {
+            Vector128<uint> expected = Vector128.Create(first);
+            int limit = pixelCount - 4;
+            for (; i <= limit; i += 4)
+            {
+                Vector128<uint> v = AdvSimd.LoadVector128(pixels + i);
+                Vector128<uint> eq = AdvSimd.CompareEqual(v, expected);
+                if (AdvSimd.Arm64.MinAcross(eq).ToScalar() == 0u)
+                {
+                    packedRgba8 = 0u;
+                    return false;
+                }
+            }
+        }
+
+        for (; i < pixelCount; i++)
+        {
+            if (pixels[i] != first)
+            {
+                packedRgba8 = 0u;
+                return false;
+            }
+        }
+
+        // Convert little-endian RGBA byte order [R, G, B, A] -> packed 0xRRGGBBAA
+        packedRgba8 = ((uint)rgbaBytes[0] << 24)
+            | ((uint)rgbaBytes[1] << 16)
+            | ((uint)rgbaBytes[2] << 8)
+            | rgbaBytes[3];
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static unsafe void SwizzleBgraToRgbaRow(byte* src, byte* dst, int byteCount)
+    {
+        int x = 0;
+        if (Avx2.IsSupported && byteCount >= 32)
+        {
+            Vector256<byte> mask256 = Vector256.Create(
+                (byte)2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15,
+                2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15);
+            int limit = byteCount - 32;
+            for (; x <= limit; x += 32)
+            {
+                Vector256<byte> v = Avx.LoadVector256(src + x);
+                Avx.Store(dst + x, Avx2.Shuffle(v, mask256));
+            }
+        }
+
+        if (byteCount - x >= 16)
+        {
+            if (AdvSimd.Arm64.IsSupported)
+            {
+                Vector128<byte> mask128 = Vector128.Create(
+                    (byte)2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15);
+                int limit = byteCount - 16;
+                for (; x <= limit; x += 16)
+                {
+                    Vector128<byte> v = AdvSimd.LoadVector128(src + x);
+                    AdvSimd.Store(dst + x, AdvSimd.Arm64.VectorTableLookup(v, mask128));
+                }
+            }
+            else if (Ssse3.IsSupported)
+            {
+                Vector128<byte> mask128 = Vector128.Create(
+                    (byte)2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15);
+                int limit = byteCount - 16;
+                for (; x <= limit; x += 16)
+                {
+                    Vector128<byte> v = Sse2.LoadVector128(src + x);
+                    Sse2.Store(dst + x, Ssse3.Shuffle(v, mask128));
+                }
+            }
+        }
+
+        for (; x < byteCount; x += 4)
+        {
+            byte b = src[x + 0];
+            byte g = src[x + 1];
+            byte r = src[x + 2];
+            byte a = src[x + 3];
+            dst[x + 0] = r;
+            dst[x + 1] = g;
+            dst[x + 2] = b;
+            dst[x + 3] = a;
+        }
+    }
+
+    private void ReleasePinnedBuffers()
+    {
+        if (_rgbaHandle.IsAllocated)
+        {
+            _rgbaHandle.Free();
+        }
+
+        if (_subRectHandle.IsAllocated)
+        {
+            _subRectHandle.Free();
+        }
+
+        _rgbaBuffer = null;
+        _subRectScratch = null;
+        _fullLockData = null;
+        _subRectLockData = null;
     }
 
     public void Dispose()
@@ -449,8 +1353,10 @@ public sealed class FerroGraphicsSurface : IDisposable
         }
         finally
         {
+            ReleasePinnedBuffers();
             _graphics.Dispose();
             _bitmap.Dispose();
+            GC.SuppressFinalize(this);
         }
     }
 }

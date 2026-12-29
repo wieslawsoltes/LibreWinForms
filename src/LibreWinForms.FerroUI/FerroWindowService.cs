@@ -41,6 +41,33 @@ public sealed class FerroWindowService : ILibreWindowService, IFerroLoopParticip
         }
     }
 
+    public FerroLibreWindow? TryGetWindow(LibreHandle handle)
+    {
+        lock (_windowsLock)
+        {
+            for (int i = 0; i < _windows.Count; i++)
+            {
+                if (_windows[i].Handle == handle)
+                {
+                    return _windows[i];
+                }
+            }
+        }
+
+        return null;
+    }
+
+    public FerroLibreWindow? FirstOpenWindow
+    {
+        get
+        {
+            lock (_windowsLock)
+            {
+                return _windows.Count > 0 ? _windows[0] : null;
+            }
+        }
+    }
+
     public ILibreWindow Create(in LibreWindowCreateOptions options, ILibreWindowEvents events)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

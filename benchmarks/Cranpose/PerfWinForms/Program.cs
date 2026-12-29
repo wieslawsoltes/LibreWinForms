@@ -39,7 +39,9 @@ public static class Launch
         ChatFolder = BenchMetrics.ResolveAssetFolder("PERF_CHAT", "chat-assets");
 
         string framework =
-#if LIBREWINFORMS
+#if LIBREWINFORMS_FERROUI
+            "librewinforms-ferroui";
+#elif LIBREWINFORMS
             "librewinforms";
 #else
             "dotnet-winforms";
@@ -118,6 +120,8 @@ public sealed class PerfForm : Form
     private bool _running;
     private bool _framePending;
     private bool _closed;
+    private bool _screenshotCaptured;
+    private readonly string? _screenshotPath = Environment.GetEnvironmentVariable("PERF_SCREENSHOT_PATH");
 
     public PerfForm()
     {
@@ -186,8 +190,20 @@ public sealed class PerfForm : Form
             UpdateTree(_view);
             Update();
 
+            if (!_screenshotCaptured && !string.IsNullOrWhiteSpace(_screenshotPath) && frame >= 10)
+            {
+                TrySaveScreenshot(_screenshotPath);
+                _screenshotCaptured = true;
+            }
+
             if (Launch.Metrics.OnFrame(frame, Launch.Log))
             {
+                if (!_screenshotCaptured && !string.IsNullOrWhiteSpace(_screenshotPath))
+                {
+                    TrySaveScreenshot(_screenshotPath);
+                    _screenshotCaptured = true;
+                }
+
                 _running = false;
                 _watchdog.Stop();
                 Close();
@@ -213,6 +229,40 @@ public sealed class PerfForm : Form
         for (int i = 0; i < children.Count; i++)
         {
             UpdateTree(children[i]);
+        }
+    }
+
+    private void TrySaveScreenshot(string path)
+    {
+        try
+        {
+            string? dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+#if LIBREWINFORMS_FERROUI
+            if (LibreWinForms.Platform.LibrePlatform.Current.Windows is LibreWinForms.FerroUI.FerroWindowService windowService
+                && windowService.FirstOpenWindow is { } ferroWindow)
+            {
+                byte[] png = ferroWindow.EncodePng();
+                if (png.Length > 0)
+                {
+                    File.WriteAllBytes(path, png);
+                    Launch.Log($"PERF_SCREENSHOT {path} ({png.Length} bytes)");
+                    return;
+                }
+            }
+#endif
+            using var bmp = new Bitmap(Math.Max(1, ClientSize.Width), Math.Max(1, ClientSize.Height));
+            DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
+            bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+            Launch.Log($"PERF_SCREENSHOT {path}");
+        }
+        catch (Exception ex)
+        {
+            Launch.Log($"PERF_SCREENSHOT_ERROR {ex.Message}");
         }
     }
 }
