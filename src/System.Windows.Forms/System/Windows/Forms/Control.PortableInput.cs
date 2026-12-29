@@ -182,6 +182,23 @@ public unsafe partial class Control
     // Internal ownership retirement does not manufacture a public capture event.
     internal virtual void OnPortableCaptureReplaced() { }
 
+    /// <summary>
+    ///  A top-level window that is hidden or destroyed gets no more keys, and native disposal need not deliver
+    ///  FocusLost. The modifiers and keys that only it would have seen released must not outlive it: Win32 tracks
+    ///  them per input queue, here they would stay in <see cref="ModifierKeys"/> until some later release.
+    /// </summary>
+    private void RetirePortableWindowKeys()
+    {
+        if (ParentInternal is not null
+            || (!_portableWindowFocused && !ReferenceEquals(s_portablePointerRoot, this)))
+        {
+            return;
+        }
+
+        s_portableModifierKeys = Keys.None;
+        s_portableKeysDown?.Clear();
+    }
+
     internal void CancelPortableCapture(bool updateCursor = true)
     {
         Control root = GetPortableTopLevelControl();
