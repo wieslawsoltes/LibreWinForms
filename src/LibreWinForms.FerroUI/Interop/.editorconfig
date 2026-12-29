@@ -1,0 +1,13 @@
+# Canonical FerroUI.Host.Interop files are synced verbatim from FerroUI/bindings/dotnet/FerroUI.Host.Interop.
+# Disable repository-specific style/formatting analyzers inside Interop/ while retaining all compiler checks.
+[*.cs]
+dotnet_diagnostic.SA1513.severity = none
+dotnet_diagnostic.IDE0005.severity = none
+dotnet_diagnostic.IDE0078.severity = none
+dotnet_diagnostic.IDE0301.severity = none
+dotnet_diagnostic.IDE0330.severity = none
+dotnet_diagnostic.CA1815.severity = none
+dotnet_diagnostic.CA1069.severity = none
+dotnet_diagnostic.CA1401.severity = none
+dotnet_diagnostic.DOC207.severity = none
+dotnet_diagnostic.CS1591.severity = none

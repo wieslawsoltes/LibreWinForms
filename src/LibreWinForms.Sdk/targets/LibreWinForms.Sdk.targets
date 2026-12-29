@@ -10,6 +10,33 @@
           Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsReferenceMode)' == 'Project' And '$(LibreWinFormsSourceRoot)' != '' And Exists('$(LibreWinFormsSourceRoot)eng/LibreWinForms.XlibRuntime.targets')" />
   <Import Project="$(LibreWinFormsSourceRoot)eng/LibreWinForms.NativeRuntime.targets"
           Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsReferenceMode)' == 'Project' And '$(LibreWinFormsSourceRoot)' != '' And Exists('$(LibreWinFormsSourceRoot)eng/LibreWinForms.NativeRuntime.targets')" />
+  <PropertyGroup Condition="'$(LibreWinFormsPlatform)' == 'FerroUI'">
+    <LibreWinFormsWindowBackend Condition="'$(LibreWinFormsWindowBackend)' == ''">Auto</LibreWinFormsWindowBackend>
+    <LibreWinFormsFerroUiBackendPackageVersion Condition="'$(LibreWinFormsFerroUiBackendPackageVersion)' == ''">$(LibreWinFormsVersion)</LibreWinFormsFerroUiBackendPackageVersion>
+    <_LibreWinFormsFerroWindowEnum Condition="'$(LibreWinFormsWindowBackend)' == 'Auto'">Auto</_LibreWinFormsFerroWindowEnum>
+    <_LibreWinFormsFerroWindowEnum Condition="'$(LibreWinFormsWindowBackend)' == 'Headless'">Headless</_LibreWinFormsFerroWindowEnum>
+    <_LibreWinFormsFerroWindowEnum Condition="'$(LibreWinFormsWindowBackend)' == 'Win32'">Win32</_LibreWinFormsFerroWindowEnum>
+    <_LibreWinFormsFerroWindowEnum Condition="'$(LibreWinFormsWindowBackend)' == 'MacOS'">MacOS</_LibreWinFormsFerroWindowEnum>
+    <_LibreWinFormsFerroWindowEnum Condition="'$(LibreWinFormsWindowBackend)' == 'Wayland'">Wayland</_LibreWinFormsFerroWindowEnum>
+    <_LibreWinFormsFerroWindowEnum Condition="'$(LibreWinFormsWindowBackend)' == 'X11'">X11</_LibreWinFormsFerroWindowEnum>
+    <_LibreWinFormsFerroWindowEnum Condition="'$(LibreWinFormsWindowBackend)' == 'Vnc'">Vnc</_LibreWinFormsFerroWindowEnum>
+    <_LibreWinFormsFerroWindowEnum Condition="'$(LibreWinFormsWindowBackend)' == 'LinuxFb'">LinuxFb</_LibreWinFormsFerroWindowEnum>
+    <_LibreWinFormsFerroWindowEnum Condition="'$(LibreWinFormsWindowBackend)' == 'IOS'">IOS</_LibreWinFormsFerroWindowEnum>
+    <_LibreWinFormsFerroWindowEnum Condition="'$(LibreWinFormsWindowBackend)' == 'Android'">Android</_LibreWinFormsFerroWindowEnum>
+    <_LibreWinFormsFerroWindowEnum Condition="'$(LibreWinFormsWindowBackend)' == 'Browser'">Browser</_LibreWinFormsFerroWindowEnum>
+
+    <_LibreWinFormsFerroRenderEnum Condition="'$(LibreWinFormsRenderingBackend)' == '' Or '$(LibreWinFormsRenderingBackend)' == 'Auto'">Auto</_LibreWinFormsFerroRenderEnum>
+    <_LibreWinFormsFerroRenderEnum Condition="'$(LibreWinFormsRenderingBackend)' == 'VelloCpu'">VelloCpu</_LibreWinFormsFerroRenderEnum>
+    <_LibreWinFormsFerroRenderEnum Condition="'$(LibreWinFormsRenderingBackend)' == 'VelloHybrid'">VelloHybrid</_LibreWinFormsFerroRenderEnum>
+    <_LibreWinFormsFerroRenderEnum Condition="'$(LibreWinFormsRenderingBackend)' == 'VelloGpu'">VelloGpu</_LibreWinFormsFerroRenderEnum>
+    <_LibreWinFormsFerroRenderEnum Condition="'$(LibreWinFormsRenderingBackend)' == 'Skia'">Skia</_LibreWinFormsFerroRenderEnum>
+    <_LibreWinFormsFerroRenderEnum Condition="'$(LibreWinFormsRenderingBackend)' == 'Direct2D'">Direct2D</_LibreWinFormsFerroRenderEnum>
+    <_LibreWinFormsFerroRenderEnum Condition="'$(LibreWinFormsRenderingBackend)' == 'Quartz'">Quartz</_LibreWinFormsFerroRenderEnum>
+    <_LibreWinFormsFerroRenderEnum Condition="'$(LibreWinFormsRenderingBackend)' == 'ProGpu'">ProGpu</_LibreWinFormsFerroRenderEnum>
+    <_LibreWinFormsFerroRenderEnum Condition="'$(LibreWinFormsRenderingBackend)' == 'ProGpuRust'">ProGpuRust</_LibreWinFormsFerroRenderEnum>
+    <_LibreWinFormsFerroRenderEnum Condition="'$(LibreWinFormsRenderingBackend)' == 'SoftwareHeadless' Or '$(LibreWinFormsRenderingBackend)' == 'Headless'">SoftwareHeadless</_LibreWinFormsFerroRenderEnum>
+  </PropertyGroup>
+
   <Target Name="_LibreWinFormsValidateCanonicalSdkConfiguration"
           BeforeTargets="PrepareForBuild">
     <Error Condition="'$(LibreWinFormsUseCanonicalRuntime)' != 'true'"
@@ -24,15 +51,25 @@
            Text="This LibreWinForms SDK package selects a net11.0 runtime; use a matching net10.0 runtime/SDK package or target net11.0." />
     <Error Condition="'$(LibreWinFormsReferenceMode)' == 'Project' And '$(LibreWinFormsSourceRoot)' == ''"
            Text="LibreWinFormsReferenceMode=Project requires LibreWinFormsSourceRoot to identify a source checkout." />
+    <Error Condition="'$(LibreWinFormsPlatform)' == 'FerroUI' And '$(_LibreWinFormsFerroWindowEnum)' == ''"
+           Text="Unsupported LibreWinFormsWindowBackend '$(LibreWinFormsWindowBackend)' for FerroUI. Supported values: Auto, Headless, Win32, MacOS, Wayland, X11, Vnc, LinuxFb, IOS, Android, Browser." />
+    <Error Condition="'$(LibreWinFormsPlatform)' == 'FerroUI' And '$(_LibreWinFormsFerroRenderEnum)' == ''"
+           Text="Unsupported LibreWinFormsRenderingBackend '$(LibreWinFormsRenderingBackend)' for FerroUI. Supported values: Auto, Skia, VelloCpu, VelloHybrid, VelloGpu, Direct2D, Quartz, ProGpu, ProGpuRust, SoftwareHeadless, Headless." />
   </Target>
 
   <ItemGroup Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsReferenceMode)' == 'Project' And '$(LibreWinFormsSourceRoot)' != ''">
     <ProjectReference Include="$(LibreWinFormsSourceRoot)src/System.Windows.Forms/System.Windows.Forms.csproj"
-                      AdditionalProperties="NetCurrent=$(TargetFramework);LibreWinFormsReferenceMode=Project;LibreWinFormsUseProGpuSystemDrawing=true;MicrosoftNETCoreAppRefPackageVersion=" />
+                      AdditionalProperties="NetCurrent=$(TargetFramework);LibreWinFormsReferenceMode=Project;LibreWinFormsUseProGpuSystemDrawing=$(LibreWinFormsUseProGpuSystemDrawing);MicrosoftNETCoreAppRefPackageVersion="
+                      Condition="'$(LibreWinFormsPlatform)' != 'FerroUI' Or '$(LibreWinFormsUseProGpuSystemDrawing)' != 'false'" />
     <ProjectReference Include="$(LibreWinFormsSourceRoot)src/System.Windows.Forms.Design/src/System.Windows.Forms.Design.csproj"
-                      AdditionalProperties="NetCurrent=$(TargetFramework);LibreWinFormsReferenceMode=Project;LibreWinFormsUseProGpuSystemDrawing=true;MicrosoftNETCoreAppRefPackageVersion=" />
+                      AdditionalProperties="NetCurrent=$(TargetFramework);LibreWinFormsReferenceMode=Project;LibreWinFormsUseProGpuSystemDrawing=$(LibreWinFormsUseProGpuSystemDrawing);MicrosoftNETCoreAppRefPackageVersion="
+                      Condition="'$(LibreWinFormsPlatform)' != 'FerroUI' Or '$(LibreWinFormsUseProGpuSystemDrawing)' != 'false'" />
     <ProjectReference Include="$(LibreWinFormsSourceRoot)src/LibreWinForms.ProGPU/LibreWinForms.ProGPU.csproj"
-                      AdditionalProperties="NetCurrent=$(TargetFramework);LibreWinFormsReferenceMode=Project;LibreWinFormsUseProGpuSystemDrawing=true;MicrosoftNETCoreAppRefPackageVersion=" />
+                      AdditionalProperties="NetCurrent=$(TargetFramework);LibreWinFormsReferenceMode=Project;LibreWinFormsUseProGpuSystemDrawing=true;MicrosoftNETCoreAppRefPackageVersion="
+                      Condition="'$(LibreWinFormsPlatform)' != 'FerroUI'" />
+    <ProjectReference Include="$(LibreWinFormsSourceRoot)src/LibreWinForms.FerroUI/LibreWinForms.FerroUI.csproj"
+                      AdditionalProperties="NetCurrent=$(TargetFramework);LibreWinFormsReferenceMode=Project;LibreWinFormsUseProGpuSystemDrawing=$(LibreWinFormsUseProGpuSystemDrawing);MicrosoftNETCoreAppRefPackageVersion="
+                      Condition="'$(LibreWinFormsPlatform)' == 'FerroUI'" />
   </ItemGroup>
 
   <!--
@@ -49,6 +86,8 @@
     <PropertyGroup>
       <_LibreWinFormsCanonicalSourceRoot>$([MSBuild]::NormalizeDirectory('$(LibreWinFormsSourceRoot)'))</_LibreWinFormsCanonicalSourceRoot>
       <_LibreWinFormsCanonicalProGpuRoot Condition="'$(LibreWinFormsProGpuSourceRoot)' != ''">$([MSBuild]::NormalizeDirectory('$(LibreWinFormsProGpuSourceRoot)'))</_LibreWinFormsCanonicalProGpuRoot>
+      <_LibreWinFormsPropagatedProGpuDrawing Condition="'$(LibreWinFormsPlatform)' == 'FerroUI'">$(LibreWinFormsUseProGpuSystemDrawing)</_LibreWinFormsPropagatedProGpuDrawing>
+      <_LibreWinFormsPropagatedProGpuDrawing Condition="'$(_LibreWinFormsPropagatedProGpuDrawing)' == ''">true</_LibreWinFormsPropagatedProGpuDrawing>
     </PropertyGroup>
     <ItemGroup>
       <_LibreWinFormsCanonicalProjectReference Include="@(ProjectReference)" />
@@ -62,19 +101,27 @@
            caller projects and the original analyzer references are independent. -->
       <ProjectReference Update="@(ProjectReference)"
                         Condition="'%(ProjectReference.ReferenceOutputAssembly)' != 'false' And ($([System.String]::Copy('%(ProjectReference.FullPath)').StartsWith('$(_LibreWinFormsCanonicalSourceRoot)')) Or ('$(_LibreWinFormsCanonicalProGpuRoot)' != '' And $([System.String]::Copy('%(ProjectReference.FullPath)').StartsWith('$(_LibreWinFormsCanonicalProGpuRoot)'))))">
-        <AdditionalProperties>%(ProjectReference.AdditionalProperties);NetCurrent=$(TargetFramework);LibreWinFormsReferenceMode=Project;LibreWinFormsUseProGpuSystemDrawing=true;MicrosoftNETCoreAppRefPackageVersion=</AdditionalProperties>
+        <AdditionalProperties>%(ProjectReference.AdditionalProperties);NetCurrent=$(TargetFramework);LibreWinFormsReferenceMode=Project;LibreWinFormsUseProGpuSystemDrawing=$(_LibreWinFormsPropagatedProGpuDrawing);MicrosoftNETCoreAppRefPackageVersion=</AdditionalProperties>
       </ProjectReference>
     </ItemGroup>
   </Target>
 
   <ItemGroup Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsReferenceMode)' == 'Package' And '$(ManagePackageVersionsCentrally)' != 'true'">
-    <PackageReference Include="LibreWinForms.System.Windows.Forms" Version="$(LibreWinFormsCanonicalPackageVersion)" />
-    <PackageReference Include="LibreWinForms.ProGPU" Version="$(LibreWinFormsProGpuBackendPackageVersion)" />
+    <PackageReference Include="LibreWinForms.System.Windows.Forms" Version="$(LibreWinFormsCanonicalPackageVersion)"
+                      Condition="'$(LibreWinFormsPlatform)' != 'FerroUI' Or '$(LibreWinFormsUseProGpuSystemDrawing)' != 'false'" />
+    <PackageReference Include="LibreWinForms.ProGPU" Version="$(LibreWinFormsProGpuBackendPackageVersion)"
+                      Condition="'$(LibreWinFormsPlatform)' != 'FerroUI'" />
+    <PackageReference Include="LibreWinForms.FerroUI" Version="$(LibreWinFormsFerroUiBackendPackageVersion)"
+                      Condition="'$(LibreWinFormsPlatform)' == 'FerroUI'" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsReferenceMode)' == 'Package' And '$(ManagePackageVersionsCentrally)' == 'true'">
-    <PackageReference Include="LibreWinForms.System.Windows.Forms" VersionOverride="$(LibreWinFormsCanonicalPackageVersion)" />
-    <PackageReference Include="LibreWinForms.ProGPU" VersionOverride="$(LibreWinFormsProGpuBackendPackageVersion)" />
+    <PackageReference Include="LibreWinForms.System.Windows.Forms" VersionOverride="$(LibreWinFormsCanonicalPackageVersion)"
+                      Condition="'$(LibreWinFormsPlatform)' != 'FerroUI' Or '$(LibreWinFormsUseProGpuSystemDrawing)' != 'false'" />
+    <PackageReference Include="LibreWinForms.ProGPU" VersionOverride="$(LibreWinFormsProGpuBackendPackageVersion)"
+                      Condition="'$(LibreWinFormsPlatform)' != 'FerroUI'" />
+    <PackageReference Include="LibreWinForms.FerroUI" VersionOverride="$(LibreWinFormsFerroUiBackendPackageVersion)"
+                      Condition="'$(LibreWinFormsPlatform)' == 'FerroUI'" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsUseSystemWindowsForms)' == 'true'">
@@ -85,7 +132,7 @@
   <Target Name="_LibreWinFormsSdkReportConfiguration"
           BeforeTargets="PrepareForBuild"
           Condition="'$(LibreWinFormsEnableSdkDiagnostics)' == 'true'">
-    <Message Importance="High" Text="LibreWinForms.Sdk platform=$(LibreWinFormsPlatform) backend=$(LibreWinFormsRenderingBackend) canonical=$(LibreWinFormsUseCanonicalRuntime) referenceMode=$(LibreWinFormsReferenceMode)" />
+    <Message Importance="High" Text="LibreWinForms.Sdk platform=$(LibreWinFormsPlatform) windowBackend=$(LibreWinFormsWindowBackend) backend=$(LibreWinFormsRenderingBackend) canonical=$(LibreWinFormsUseCanonicalRuntime) referenceMode=$(LibreWinFormsReferenceMode)" />
   </Target>
 
   <PropertyGroup>
@@ -116,9 +163,10 @@
           Condition="'$(LibreWinFormsGenerateApplicationBootstrap)' == 'true'">
     <PropertyGroup>
       <_LibreWinFormsApplicationBootstrapFile>$(IntermediateOutputPath)LibreWinForms.ApplicationBootstrap.g.cs</_LibreWinFormsApplicationBootstrapFile>
+      <_LibreWinFormsRequireProGpuDrawingAbi Condition="'$(LibreWinFormsPlatform)' != 'FerroUI' Or '$(LibreWinFormsUseProGpuSystemDrawing)' != 'false'">true</_LibreWinFormsRequireProGpuDrawingAbi>
     </PropertyGroup>
 
-    <ItemGroup>
+    <ItemGroup Condition="'$(LibreWinFormsPlatform)' != 'FerroUI'">
       <_LibreWinFormsApplicationBootstrapLine Include="namespace LibreWinForms.Generated" />
       <_LibreWinFormsApplicationBootstrapLine Include="{" />
       <_LibreWinFormsApplicationBootstrapLine Include="    internal static class LibreWinFormsApplicationBootstrap" />
@@ -151,6 +199,29 @@
       <_LibreWinFormsApplicationBootstrapLine Include="                global::LibreWinForms.ProGPU.ProGpuPlatform.Register()%3B" Condition="'$(LibreWinFormsDx12ShaderCompiler)' == 'Automatic'" />
       <_LibreWinFormsApplicationBootstrapLine Include="            global::LibreWinForms.ProGPU.ProGpuPlatform.Register(startup.EnableNativeModalSessions, new global::ProGPU.Backend.WgpuDx12CompilerOptions(global::ProGPU.Backend.WgpuDx12ShaderCompiler.$(_LibreWinFormsDx12CompilerEnum)))%3B"
                                              Condition="'$(LibreWinFormsDx12ShaderCompiler)' == 'Dxc' Or '$(LibreWinFormsDx12ShaderCompiler)' == 'Fxc'" />
+      <_LibreWinFormsApplicationBootstrapLine Include="        }" />
+      <_LibreWinFormsApplicationBootstrapLine Include="    }" />
+      <_LibreWinFormsApplicationBootstrapLine Include="}" />
+    </ItemGroup>
+
+    <ItemGroup Condition="'$(LibreWinFormsPlatform)' == 'FerroUI'">
+      <_LibreWinFormsApplicationBootstrapLine Include="namespace LibreWinForms.Generated" />
+      <_LibreWinFormsApplicationBootstrapLine Include="{" />
+      <_LibreWinFormsApplicationBootstrapLine Include="    internal static class LibreWinFormsApplicationBootstrap" />
+      <_LibreWinFormsApplicationBootstrapLine Include="    {" />
+      <_LibreWinFormsApplicationBootstrapLine Include="        [global::System.Runtime.CompilerServices.ModuleInitializer]" />
+      <_LibreWinFormsApplicationBootstrapLine Include="        internal static void Initialize()" />
+      <_LibreWinFormsApplicationBootstrapLine Include="        {" />
+      <_LibreWinFormsApplicationBootstrapLine Include="            RegisterBackend()%3B" />
+      <_LibreWinFormsApplicationBootstrapLine Include="        }" />
+      <_LibreWinFormsApplicationBootstrapLine Include="        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]" />
+      <_LibreWinFormsApplicationBootstrapLine Include="        private static void RegisterBackend()" />
+      <_LibreWinFormsApplicationBootstrapLine Include="        {" />
+      <_LibreWinFormsApplicationBootstrapLine Include="            global::LibreWinForms.FerroUI.FerroPlatform.Register(new global::LibreWinForms.FerroUI.FerroPlatformOptions" />
+      <_LibreWinFormsApplicationBootstrapLine Include="            {" />
+      <_LibreWinFormsApplicationBootstrapLine Include="                WindowBackend = global::FerroUI.Host.Interop.FerroHostWindowBackend.$(_LibreWinFormsFerroWindowEnum)," />
+      <_LibreWinFormsApplicationBootstrapLine Include="                RenderBackend = global::FerroUI.Host.Interop.FerroHostRenderBackend.$(_LibreWinFormsFerroRenderEnum)," />
+      <_LibreWinFormsApplicationBootstrapLine Include="            })%3B" />
       <_LibreWinFormsApplicationBootstrapLine Include="        }" />
       <_LibreWinFormsApplicationBootstrapLine Include="    }" />
       <_LibreWinFormsApplicationBootstrapLine Include="}" />

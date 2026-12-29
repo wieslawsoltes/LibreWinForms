@@ -4,12 +4,14 @@
        ABI-family check, not an aligned-version or cryptographic trust check. -->
   <PropertyGroup>
     <_LibreWinFormsDrawingIdentityTargetsImported>true</_LibreWinFormsDrawingIdentityTargetsImported>
+    <_LibreWinFormsValidateProGpuDrawingIdentity>true</_LibreWinFormsValidateProGpuDrawingIdentity>
+    <_LibreWinFormsValidateProGpuDrawingIdentity Condition="'$(LibreWinFormsPlatform)' == 'FerroUI' And '$(LibreWinFormsUseProGpuSystemDrawing)' == 'false'">false</_LibreWinFormsValidateProGpuDrawingIdentity>
   </PropertyGroup>
 
   <Target Name="_LibreWinFormsValidateDrawingCompilerIdentity"
           BeforeTargets="CoreCompile"
           DependsOnTargets="FindReferenceAssembliesForReferences"
-          Condition="'$(IsCrossTargetingBuild)' != 'true' And '$(DesignTimeBuild)' != 'true'">
+          Condition="'$(IsCrossTargetingBuild)' != 'true' And '$(DesignTimeBuild)' != 'true' And '$(_LibreWinFormsValidateProGpuDrawingIdentity)' == 'true'">
     <ItemGroup>
       <_LibreWinFormsDrawingCompilerFile Include="@(ReferencePathWithRefAssemblies)"
           Condition="'%(ReferencePathWithRefAssemblies.Filename)%(ReferencePathWithRefAssemblies.Extension)' == 'System.Drawing.Common.dll' Or $([System.String]::Copy('%(ReferencePathWithRefAssemblies.FusionName)').ToLowerInvariant().StartsWith('system.drawing.common,')) Or '%(ReferencePathWithRefAssemblies.ReferenceIdentity)' == 'System.Drawing.Common' Or $([System.String]::Copy('%(ReferencePathWithRefAssemblies.ReferenceIdentity)').ToLowerInvariant().StartsWith('system.drawing.common,'))" />
@@ -26,7 +28,7 @@
 
   <Target Name="_LibreWinFormsValidateDrawingCopyIdentity"
           BeforeTargets="_CopyFilesMarkedCopyLocal"
-          Condition="'$(IsCrossTargetingBuild)' != 'true' And '$(DesignTimeBuild)' != 'true'">
+          Condition="'$(IsCrossTargetingBuild)' != 'true' And '$(DesignTimeBuild)' != 'true' And '$(_LibreWinFormsValidateProGpuDrawingIdentity)' == 'true'">
     <ItemGroup>
       <_LibreWinFormsDrawingCopyFile Include="@(ReferenceCopyLocalPaths)"
           Condition="'%(ReferenceCopyLocalPaths.Filename)%(ReferenceCopyLocalPaths.Extension)' == 'System.Drawing.Common.dll' Or $([System.String]::Copy('%(ReferenceCopyLocalPaths.FusionName)').ToLowerInvariant().StartsWith('system.drawing.common,')) Or '%(ReferenceCopyLocalPaths.ReferenceIdentity)' == 'System.Drawing.Common' Or $([System.String]::Copy('%(ReferenceCopyLocalPaths.ReferenceIdentity)').ToLowerInvariant().StartsWith('system.drawing.common,'))" />
@@ -43,7 +45,7 @@
 
   <Target Name="_LibreWinFormsValidateDrawingOutputIdentity"
           AfterTargets="CopyFilesToOutputDirectory"
-          Condition="'$(IsCrossTargetingBuild)' != 'true' And '$(DesignTimeBuild)' != 'true'">
+          Condition="'$(IsCrossTargetingBuild)' != 'true' And '$(DesignTimeBuild)' != 'true' And '$(_LibreWinFormsValidateProGpuDrawingIdentity)' == 'true'">
     <ItemGroup>
       <!-- Libraries may legitimately have no copy-local drawing asset. Require
            only selected destinations; also reject a stale loose root payload. -->
@@ -72,7 +74,7 @@
   <Target Name="_LibreWinFormsValidateDrawingPublishIdentity"
           BeforeTargets="GenerateSingleFileBundle"
           AfterTargets="ComputeFilesToPublish"
-          Condition="'$(IsCrossTargetingBuild)' != 'true' And '$(DesignTimeBuild)' != 'true'">
+          Condition="'$(IsCrossTargetingBuild)' != 'true' And '$(DesignTimeBuild)' != 'true' And '$(_LibreWinFormsValidateProGpuDrawingIdentity)' == 'true'">
     <ItemGroup>
       <_LibreWinFormsDrawingPublishFile Include="@(ResolvedFileToPublish)"
           Condition="'%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'System.Drawing.Common.dll' Or $([System.String]::Copy('%(ResolvedFileToPublish.FusionName)').ToLowerInvariant().StartsWith('system.drawing.common,')) Or '%(ResolvedFileToPublish.ReferenceIdentity)' == 'System.Drawing.Common' Or $([System.String]::Copy('%(ResolvedFileToPublish.ReferenceIdentity)').ToLowerInvariant().StartsWith('system.drawing.common,')) Or '%(ResolvedFileToPublish.RelativePath)' == 'System.Drawing.Common.dll' Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Replace('\', '/').ToLowerInvariant().EndsWith('/system.drawing.common.dll'))" />
@@ -91,7 +93,7 @@
 
   <Target Name="_LibreWinFormsValidateDrawingPublishedIdentity"
           AfterTargets="CopyFilesToPublishDirectory"
-          Condition="'$(IsCrossTargetingBuild)' != 'true' And '$(DesignTimeBuild)' != 'true'">
+          Condition="'$(IsCrossTargetingBuild)' != 'true' And '$(DesignTimeBuild)' != 'true' And '$(_LibreWinFormsValidateProGpuDrawingIdentity)' == 'true'">
     <ItemGroup>
       <!-- Bundled files are absent here. Never require a loose DLL for them. -->
       <_LibreWinFormsDrawingPublishedFile Include="@(ResolvedFileToPublish->'$(PublishDir)%(RelativePath)')"

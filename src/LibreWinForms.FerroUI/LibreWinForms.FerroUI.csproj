@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>$(NetCurrent)</TargetFramework>
+    <AssemblyName>LibreWinForms.FerroUI</AssemblyName>
+    <RootNamespace>LibreWinForms.FerroUI</RootNamespace>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Deterministic>true</Deterministic>
+    <ProduceReferenceAssembly>true</ProduceReferenceAssembly>
+    <StrongNameKeyId>ECMA</StrongNameKeyId>
+    <LibreWinFormsPortableAssembly>true</LibreWinFormsPortableAssembly>
+    <IsPackable>true</IsPackable>
+    <PackageId>LibreWinForms.FerroUI</PackageId>
+    <Description>Standalone high-performance FerroUI windowing, retained compositor, and 2D rendering backend for LibreWinForms (zero Silk.NET and zero ProGPU dependencies).</Description>
+    <PackageTags>librewinforms;winforms;ferroui;compositor;windowing;rendering;cross-platform</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="tests\**\*.cs" />
+    <None Remove="tests\**\*" />
+    <ProjectReference Include="..\LibreWinForms.Platform\LibreWinForms.Platform.csproj" />
+    <ProjectReference Include="..\LibreWinForms.Drawing.Abstractions\LibreWinForms.Drawing.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>
