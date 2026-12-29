@@ -8911,23 +8911,14 @@ public unsafe partial class Control :
             checked(bounds.Y + Top),
             bounds.Width,
             bounds.Height);
-        System.Drawing.Drawing2D.GraphicsState state = graphics.Save();
-        try
-        {
-            graphics.TranslateTransform(-Left, -Top);
-            graphics.SetClip(parentClip, System.Drawing.Drawing2D.CombineMode.Intersect);
-            using PaintEventArgs parentPaint = new(
-                graphics,
-                parentClip,
-                DrawingEventFlags.SaveState | DrawingEventFlags.GraphicsStateUnclean);
-            InvokePaintBackground(parent, parentPaint);
-            parentPaint.ResetGraphics();
-            InvokePaint(parent, parentPaint);
-        }
-        finally
-        {
-            graphics.Restore(state);
-        }
+        using PortableWindowPainting painting = new(graphics, new Point(-Left, -Top), parentClip);
+        using PaintEventArgs parentPaint = new(
+            graphics,
+            parentClip,
+            DrawingEventFlags.SaveState | DrawingEventFlags.GraphicsStateUnclean);
+        InvokePaintBackground(parent, parentPaint);
+        parentPaint.ResetGraphics();
+        InvokePaint(parent, parentPaint);
     }
 #endif
 
@@ -11856,16 +11847,9 @@ public unsafe partial class Control :
             absoluteClip.Y - absoluteLocation.Y,
             absoluteClip.Width,
             absoluteClip.Height);
-        System.Drawing.Drawing2D.GraphicsState controlState = graphics.Save();
-        try
+        using (new PortableWindowPainting(graphics, absoluteLocation, localClip))
         {
-            graphics.TranslateTransform(absoluteLocation.X, absoluteLocation.Y);
-            graphics.SetClip(localClip, System.Drawing.Drawing2D.CombineMode.Intersect);
             PaintPortableClientAndFrame(graphics, localClip);
-        }
-        finally
-        {
-            graphics.Restore(controlState);
         }
 
         if (ChildControls is not { } children)

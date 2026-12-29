@@ -60,14 +60,31 @@ public partial class Control
         Rectangle clip = Rectangle.Intersect(windowClip, client);
         if (clip.Width <= 0 || clip.Height <= 0) return;
         clip.Offset(-client.X, -client.Y);
-        state = graphics.Save();
-        try
+        using PortableWindowPainting painting = new(graphics, client.Location, clip);
+        PaintPortableClient(graphics, clip);
+    }
+
+    // Paints a control, or its client area, at its place in a Graphics it shares with others. The position and the
+    // clip stay in force when OnPaint resets the transform or the clip, as in a device context of its own.
+    private readonly ref struct PortableWindowPainting
+    {
+        private readonly Graphics _graphics;
+        private readonly GraphicsState _state;
+        private readonly GraphicsContainer _window;
+
+        internal PortableWindowPainting(Graphics graphics, Point origin, Rectangle clip)
         {
-            graphics.TranslateTransform(client.X, client.Y);
-            graphics.SetClip(clip, CombineMode.Intersect);
-            PaintPortableClient(graphics, clip);
+            _graphics = graphics;
+            _state = graphics.Save();
+            graphics.SetClip(new Rectangle(origin.X + clip.X, origin.Y + clip.Y, clip.Width, clip.Height), CombineMode.Intersect);
+            _window = graphics.BeginWindow(origin, clip);
         }
-        finally { graphics.Restore(state); }
+
+        public void Dispose()
+        {
+            _graphics.EndContainer(_window);
+            _graphics.Restore(_state);
+        }
     }
 
     private void PaintPortableClient(Graphics graphics, Rectangle clip)

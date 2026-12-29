@@ -48,6 +48,9 @@ public partial class Graphics :
     // Device/host state is immutable; public Transform APIs mutate only _transform.
     private readonly Matrix3x2 _baseTransform;
     private Matrix3x2 _containerTransform = Matrix3x2.Identity;
+    // Where BeginWindow has put the window that is being painted, and what of it can be seen.
+    private Matrix3x2 _windowTransform = Matrix3x2.Identity;
+    private RectangleF? _windowClip;
     private Matrix _transform = new();
     private readonly List<SavedGraphicsContext> _savedStates = new();
     private int _nextStateId;
@@ -286,7 +289,17 @@ public partial class Graphics :
     private RectangleF GetVisibleSurfaceBounds(Matrix3x2 worldToDevice)
     {
         RectangleF deviceBounds;
-        if (_deviceBounds is { } explicitDeviceBounds)
+        if (_windowClip is { } windowClip)
+        {
+            deviceBounds = windowClip;
+            if (!Matrix3x2.Invert(_windowTransform, out Matrix3x2 deviceToWindow))
+            {
+                return RectangleF.Empty;
+            }
+
+            worldToDevice *= deviceToWindow;
+        }
+        else if (_deviceBounds is { } explicitDeviceBounds)
         {
             deviceBounds = explicitDeviceBounds;
         }
@@ -1027,7 +1040,7 @@ public partial class Graphics :
         {
             CoordinateSpace.World => CombinedTransform,
             CoordinateSpace.Page => GetPageTransform() * _containerTransform * _baseTransform,
-            CoordinateSpace.Device => Matrix3x2.Identity,
+            CoordinateSpace.Device => _windowTransform,
             _ => throw new ArgumentException("Parameter is not valid."),
         };
 
@@ -1162,6 +1175,24 @@ public partial class Graphics :
         RestoreContext(stateIndex);
     }
 
+    /// <summary>
+    /// Begins to paint a window without a device context of its own inside this one. Its position is no part of the
+    /// transform that a program sees and resets, just as in the device context Windows gives a child window. The
+    /// current clip stays in force under any clip set in the window. End it with <see cref="EndContainer"/>.
+    /// </summary>
+    /// <param name="origin">The left upper corner of the window in the current coordinates.</param>
+    /// <param name="visible">The part of the window to paint, in the window's coordinates.</param>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public GraphicsContainer BeginWindow(PointF origin, RectangleF visible)
+    {
+        ThrowIfDisposed();
+        GraphicsContainer container = BeginContainerCore(
+            Matrix3x2.CreateTranslation(origin.X, origin.Y) * _transform.Value * GetPageTransform() * _containerTransform);
+        _windowTransform = CombinedTransform;
+        _windowClip = visible;
+        return container;
+    }
+
     private GraphicsContainer BeginContainerCore(Matrix3x2 containerTransform)
     {
         var container = new GraphicsContainer(++_nextStateId);
@@ -1199,6 +1230,8 @@ public partial class Graphics :
             hasInheritedClip,
             _transform.Value,
             _containerTransform,
+            _windowTransform,
+            _windowClip,
             SmoothingMode,
             InterpolationMode,
             TextRenderingHint,
@@ -1248,6 +1281,8 @@ public partial class Graphics :
         _transform.Dispose();
         _transform = new Matrix(saved.Transform);
         _containerTransform = saved.ContainerTransform;
+        _windowTransform = saved.WindowTransform;
+        _windowClip = saved.WindowClip;
         SmoothingMode = saved.SmoothingMode;
         InterpolationMode = saved.InterpolationMode;
         TextRenderingHint = saved.TextRenderingHint;
@@ -1287,6 +1322,8 @@ public partial class Graphics :
         bool HasInheritedClip,
         Matrix3x2 Transform,
         Matrix3x2 ContainerTransform,
+        Matrix3x2 WindowTransform,
+        RectangleF? WindowClip,
         SmoothingMode SmoothingMode,
         InterpolationMode InterpolationMode,
         TextRenderingHint TextRenderingHint,

@@ -123,8 +123,11 @@ public partial class CanonicalLifecycleTests
         Rectangle? paintClip = null;
         editor.Paint += (_, e) =>
         {
-            using var transform = e.Graphics.Transform;
-            paintOrigin = new PointF(transform.OffsetX, transform.OffsetY);
+            // The offset of the frame belongs to the window; Transform is the program's own.
+            e.Graphics.Transform.IsIdentity.Should().BeTrue();
+            ((global::ProGPU.Scene.IProGpuDrawingContextSource)e.Graphics).TryGetProGpuDrawingContext(out var context).Should().BeTrue();
+            var transform = context.OuterTransform;
+            paintOrigin = new PointF(transform.M41, transform.M42);
             paintClip = e.ClipRectangle;
         };
         form.Show();
