@@ -20,8 +20,18 @@ public sealed class SilkMonitorService : ILibreMonitorService
 
     public SilkMonitorService()
         : this(
-            static () => Silk.NET.Windowing.Monitor.GetMonitors(null),
-            static () => Silk.NET.Windowing.Monitor.GetMainMonitor(null),
+            // Monitors can be asked for before the first window (the DPI of the process, Screen): the Silk platform must
+            // be registered by then under NativeAOT (see SourceWindowFactory.EnsureSilkPlatformsRegistered).
+            static () =>
+            {
+                SourceWindowFactory.EnsureSilkPlatformsRegistered();
+                return Silk.NET.Windowing.Monitor.GetMonitors(null);
+            },
+            static () =>
+            {
+                SourceWindowFactory.EnsureSilkPlatformsRegistered();
+                return Silk.NET.Windowing.Monitor.GetMainMonitor(null);
+            },
             TryGetGlfwMonitorContentScale,
             TryGetGlfwMonitorWorkArea,
             TryGetGlfwNativeCoordinateScale,
