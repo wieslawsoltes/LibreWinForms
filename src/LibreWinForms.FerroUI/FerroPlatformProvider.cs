@@ -26,12 +26,14 @@ public sealed class FerroPlatformProvider : ILibrePlatformProvider
         LibreWindowBackendKind.Android,
         LibreWindowBackendKind.IOS,
         LibreWindowBackendKind.Browser,
+        LibreWindowBackendKind.LinuxFb,
     ];
 
     private static readonly LibreRenderBackendKind[] s_supportedRenderers =
     [
         LibreRenderBackendKind.Auto,
         LibreRenderBackendKind.Skia,
+        LibreRenderBackendKind.SkiaGraphite,
         LibreRenderBackendKind.VelloCpu,
         LibreRenderBackendKind.VelloHybrid,
         LibreRenderBackendKind.VelloGpu,

@@ -126,6 +126,7 @@ public sealed record FerroPlatformOptions
         LibreWindowBackendKind.IOS => FerroHostWindowBackend.IOS,
         LibreWindowBackendKind.Android => FerroHostWindowBackend.Android,
         LibreWindowBackendKind.Browser => FerroHostWindowBackend.Browser,
+        LibreWindowBackendKind.LinuxFb => FerroHostWindowBackend.LinuxFb,
         _ => FerroHostWindowBackend.Auto,
     };
 
@@ -136,6 +137,7 @@ public sealed record FerroPlatformOptions
         LibreRenderBackendKind.VelloHybrid => FerroHostRenderBackend.VelloHybrid,
         LibreRenderBackendKind.VelloGpu => FerroHostRenderBackend.VelloGpu,
         LibreRenderBackendKind.Skia => FerroHostRenderBackend.Skia,
+        LibreRenderBackendKind.SkiaGraphite => FerroHostRenderBackend.SkiaGraphite,
         LibreRenderBackendKind.Direct2D => FerroHostRenderBackend.Direct2D,
         LibreRenderBackendKind.Quartz => FerroHostRenderBackend.Quartz,
         LibreRenderBackendKind.ProGpu => FerroHostRenderBackend.ProGpu,

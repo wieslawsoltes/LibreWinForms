@@ -3562,9 +3562,16 @@ public partial class Graphics :
         finally { ReleaseNativeGlyphPaint(prepared.Native, primary); }
     }
 
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ProGPU.Text.TextLayout, PreparedDrawingGlyphRun[]> s_preparedGlyphRunsCache = new();
+
     private static PreparedDrawingGlyphRun[] PrepareDrawingGlyphRuns(ProGPU.Text.TextLayout layout)
     {
         if (layout.Glyphs.Count == 0) return [];
+        if (s_preparedGlyphRunsCache.TryGetValue(layout, out PreparedDrawingGlyphRun[]? cached))
+        {
+            return cached;
+        }
+
         int runCount = 1;
         for (int i = 1; i < layout.Glyphs.Count; i++)
             if (!ReferenceEquals(layout.Glyphs[i - 1].Font, layout.Glyphs[i].Font)) runCount++;
@@ -3586,6 +3593,7 @@ public partial class Graphics :
             runs[runIndex++] = new PreparedDrawingGlyphRun(face, indices, positions);
             start = end;
         }
+        s_preparedGlyphRunsCache.AddOrUpdate(layout, runs);
         return runs;
     }
 

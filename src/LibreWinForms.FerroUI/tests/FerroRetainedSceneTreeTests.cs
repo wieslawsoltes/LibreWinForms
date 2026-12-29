@@ -205,4 +205,53 @@ public sealed class FerroRetainedSceneTreeTests
         tree.RemoveAdorner(adornerId).Should().BeFalse();
         tree.AdornerCount.Should().Be(0);
     }
+
+    [Fact]
+    public void IdenticalDrawListRepaint_DeduplicatesAndSkipsHostUpload()
+    {
+        ManagedLibreHandleRegistry handles = new();
+        LibreHandle ctrl = handles.Allocate(new object(), LibreHandleKind.LogicalControl);
+        LibreRectangle bounds = new(10, 10, 100, 50);
+
+        using FerroRetainedSceneTree tree = new();
+
+        FerroRetainedPaintFrame frame1 = tree.BeginFrame(new LibreRectangle(0, 0, 200, 200), dirtyRectangle: new LibreRectangle(0, 0, 200, 200));
+        using (IFerroPaintLayer layer1 = frame1.OpenFerroLayer(ctrl, bounds, bounds))
+        {
+            layer1.CommandSink!.DrawRectangle(new LibreDrawingRectF(0, 0, 100, 50), new LibreDrawingColor(10, 20, 30), pen: null);
+        }
+
+        frame1.Complete();
+        _ = tree.BuildRingSpan();
+        tree.ResetPendingWriters();
+
+        // Frame 2: dirty rect overlaps ctrl, caller redraws identical commands -> byte-for-byte dedup skips VisualBeginDrawList!
+        FerroRetainedPaintFrame frame2 = tree.BeginFrame(new LibreRectangle(0, 0, 200, 200), dirtyRectangle: new LibreRectangle(0, 0, 200, 200));
+        using (IFerroPaintLayer layer2 = frame2.OpenFerroLayer(ctrl, bounds, bounds))
+        {
+            layer2.IsRetainedUnchanged.Should().BeFalse();
+            layer2.CommandSink!.DrawRectangle(new LibreDrawingRectF(0, 0, 100, 50), new LibreDrawingColor(10, 20, 30), pen: null);
+        }
+
+        frame2.Complete();
+        tree.LastFrameDeduplicatedLayerCount.Should().Be(1);
+        ReadOnlySpan<byte> ring2 = tree.BuildRingSpan();
+        ring2.IsEmpty.Should().BeTrue();
+        tree.ResetPendingWriters();
+
+        // Frame 3: pure translation (moved X/Y, same size, non-overlapping dirty rect) -> updates offset WITHOUT repaint!
+        LibreRectangle movedBounds = new(45, 60, 100, 50);
+        FerroRetainedPaintFrame frame3 = tree.BeginFrame(new LibreRectangle(0, 0, 200, 200), dirtyRectangle: new LibreRectangle(0, 0, 0, 0));
+        using (IFerroPaintLayer layer3 = frame3.OpenFerroLayer(ctrl, movedBounds, movedBounds))
+        {
+            layer3.IsRetainedUnchanged.Should().BeTrue();
+            layer3.CommandSink.Should().BeNull();
+        }
+
+        frame3.Complete();
+        ReadOnlySpan<byte> ring3 = tree.BuildRingSpan();
+        List<FerroHostSceneOp> ops3 = FerroDrawingCommandSinkTests.DecodeSceneOps(ring3, out _, out _);
+        ops3.Should().Contain(FerroHostSceneOp.VisualSetBounds);
+        ops3.Should().NotContain(FerroHostSceneOp.VisualBeginDrawList);
+    }
 }

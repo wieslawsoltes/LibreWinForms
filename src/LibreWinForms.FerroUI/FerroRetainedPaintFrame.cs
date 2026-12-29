@@ -57,6 +57,7 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
     private bool _fallbackStarted;
     private int _repaintedLayers;
     private int _reusedLayers;
+    private int _deduplicatedLayers;
     private bool _completed;
 
     internal FerroRetainedPaintFrame(
@@ -125,7 +126,8 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
                 else if (_renderer is not null
                     && _tree.AcquireReusableFallbackVectorSession(
                         Math.Max(1, SurfaceBounds.Width),
-                        Math.Max(1, SurfaceBounds.Height)) is { } vectorSession)
+                        Math.Max(1, SurfaceBounds.Height),
+                        _scale) is { } vectorSession)
                 {
                     _fallbackVectorSession = vectorSession;
                     return _fallbackVectorSession.Graphics;
@@ -180,16 +182,28 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
         }
 
         _repaintedLayers++;
-        _frameWriter.BeginDrawList(result.State.VisualId);
+        bool useScratch = _tree.TryAcquireLayerScratch(out FerroSceneWriter targetWriter);
+        if (!useScratch)
+        {
+            _frameWriter.BeginDrawList(result.State.VisualId);
+        }
+
         return new RecordingFerroPaintLayer(
             this,
             result.State,
             _frameWriter,
+            targetWriter,
+            useScratch,
             bounds,
             clipRectangle,
             result.PartialLocalDirtyRect,
             _renderer,
             _scale);
+    }
+
+    internal void MarkLayerDeduplicated()
+    {
+        _deduplicatedLayers++;
     }
 
     internal void Complete()
@@ -250,6 +264,7 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
             _orderedVisualIds,
             _repaintedLayers,
             _reusedLayers,
+            _deduplicatedLayers,
             _fallbackStarted);
     }
 
@@ -282,7 +297,9 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
     {
         private readonly FerroRetainedPaintFrame _owner;
         private readonly FerroRetainedSceneTree.RetainedLayerState _state;
+        private readonly FerroSceneWriter _frameWriter;
         private readonly FerroSceneWriter _writer;
+        private readonly bool _usesScratchWriter;
         private readonly LibreRectangle _bounds;
         private readonly LibreRectangle _clipRectangle;
         private readonly LibreRectangle? _partialLocalDirtyRect;
@@ -298,7 +315,9 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
         internal RecordingFerroPaintLayer(
             FerroRetainedPaintFrame owner,
             FerroRetainedSceneTree.RetainedLayerState state,
+            FerroSceneWriter frameWriter,
             FerroSceneWriter writer,
+            bool usesScratchWriter,
             LibreRectangle bounds,
             LibreRectangle clipRectangle,
             LibreRectangle? partialLocalDirtyRect,
@@ -307,7 +326,9 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
         {
             _owner = owner;
             _state = state;
+            _frameWriter = frameWriter;
             _writer = writer;
+            _usesScratchWriter = usesScratchWriter;
             _bounds = bounds;
             _clipRectangle = clipRectangle;
             _partialLocalDirtyRect = partialLocalDirtyRect;
@@ -348,7 +369,8 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
                         && _renderer is not null
                         && _state.AcquireReusableVectorSession(
                             Math.Max(1, _bounds.Width),
-                            Math.Max(1, _bounds.Height)) is { } vectorSession)
+                            Math.Max(1, _bounds.Height),
+                            _scale) is { } vectorSession)
                     {
                         _vectorSession = vectorSession;
                         _vectorSession.Graphics.SetClip(localClip);
@@ -411,47 +433,89 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
                 return;
             }
 
-            if (_vectorSession is not null)
+            bool hadPriorEphemeralResources = _state.ActiveVectorResources.Count > 0;
+            bool usedNonUniformBitmap = false;
+            try
             {
-                if (_renderer is not null)
+                if (_vectorSession is not null)
                 {
-                    _owner._tree.RetireResources(_state.ActiveVectorResources);
-                    FerroVectorDrawSink vectorSink = new(
-                        _writer,
-                        _renderer,
-                        _owner._tree,
-                        _state.ActiveVectorResources);
-                    _vectorSession.ReplayTo(vectorSink);
+                    if (_renderer is not null)
+                    {
+                        _owner._tree.RetireResources(_state.ActiveVectorResources);
+                        FerroVectorDrawSink vectorSink = new(
+                            _writer,
+                            _renderer,
+                            _owner._tree,
+                            _state.ActiveVectorResources);
+                        _vectorSession.ReplayTo(vectorSink);
+                    }
+
+                    _state.HasPaintedContent = true;
+                    _vectorSession = null;
+                }
+                else if (_surface is not null)
+                {
+                    if (_renderer is not null)
+                    {
+                        _surface.EmitLayerToSceneWriter(
+                            _writer,
+                            _renderer,
+                            _state,
+                            _bounds,
+                            _usedPartialDirty ? _partialLocalDirtyRect : null);
+                        usedNonUniformBitmap = !_state.UniformRgba8.HasValue;
+                    }
+
+                    _state.HasPaintedContent = true;
+
+                    if (_ownsSurface)
+                    {
+                        _surface.Dispose();
+                    }
+
+                    _surface = null;
+                    _ownsSurface = false;
+                }
+                else
+                {
+                    _state.HasPaintedContent = true;
                 }
 
-                _state.HasPaintedContent = true;
-                _vectorSession = null;
+                _sink.Dispose();
+                if (_usesScratchWriter)
+                {
+                    ReadOnlySpan<byte> body = _writer.GetBodySpan();
+                    uint opCount = _writer.CommandCount;
+                    bool canDeduplicate = !hadPriorEphemeralResources
+                        && _state.ActiveVectorResources.Count == 0
+                        && !usedNonUniformBitmap;
+                    if (_state.ShouldEmitDrawList(body, canDeduplicate))
+                    {
+                        _frameWriter.BeginDrawList(_state.VisualId);
+                        if (!body.IsEmpty && opCount > 0u)
+                        {
+                            _frameWriter.AppendRawCommands(body, opCount);
+                        }
+
+                        _frameWriter.EndDrawList();
+                    }
+                    else
+                    {
+                        _owner.MarkLayerDeduplicated();
+                    }
+                }
+                else
+                {
+                    _frameWriter.EndDrawList();
+                }
             }
-            else if (_surface is not null)
+            finally
             {
-                if (_renderer is not null)
+                if (_usesScratchWriter)
                 {
-                    _surface.EmitLayerToSceneWriter(
-                        _writer,
-                        _renderer,
-                        _state,
-                        _bounds,
-                        _usedPartialDirty ? _partialLocalDirtyRect : null);
+                    _owner._tree.ReleaseLayerScratch();
                 }
-
-                _state.HasPaintedContent = true;
-
-                if (_ownsSurface)
-                {
-                    _surface.Dispose();
-                }
-
-                _surface = null;
-                _ownsSurface = false;
             }
-
-            _sink.Dispose();
-            _writer.EndDrawList();
         }
     }
 
@@ -604,6 +668,50 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
             float strokeWidth,
             LibreVectorLineCap cap)
             => writer.DrawLine(x1, y1, x2, y2, strokeRgba8, strokeWidth, (FerroHostLineCap)(uint)cap);
+
+        public unsafe void DrawPolyline(
+            ReadOnlySpan<float> pointsXy,
+            uint strokeRgba8,
+            float strokeWidth,
+            LibreVectorLineCap cap,
+            LibreVectorLineJoin join,
+            bool closed)
+        {
+            if (pointsXy.Length < 4 || strokeRgba8 == 0u || strokeWidth <= 0f)
+            {
+                return;
+            }
+
+            if (FerroHostLibraryLoader.HasSlot(renderer.Api, 62))
+            {
+                writer.DrawPolyline(
+                    pointsXy,
+                    strokeRgba8,
+                    strokeWidth,
+                    (FerroHostLineCap)(uint)cap,
+                    (FerroHostLineJoin)(uint)join,
+                    closed);
+                return;
+            }
+
+            int pointCount = pointsXy.Length / 2;
+            int verbCount = pointCount + (closed ? 1 : 0);
+            Span<LibreVectorPathVerb> verbs = verbCount <= 64
+                ? stackalloc LibreVectorPathVerb[verbCount]
+                : new LibreVectorPathVerb[verbCount];
+            verbs[0] = LibreVectorPathVerb.MoveTo;
+            for (int i = 1; i < pointCount; i++)
+            {
+                verbs[i] = LibreVectorPathVerb.LineTo;
+            }
+
+            if (closed)
+            {
+                verbs[pointCount] = LibreVectorPathVerb.Close;
+            }
+
+            DrawPath(verbs, pointsXy[..(pointCount * 2)], LibreVectorFillRule.NonZero, 0u, strokeRgba8, strokeWidth, cap, join, 10f, 0f, []);
+        }
 
         public void DrawPath(
             ReadOnlySpan<LibreVectorPathVerb> verbs,
@@ -767,7 +875,7 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
             uint slant)
             => writer.DrawText(x, baselineY, text, fontSize, rgba8, maxWidth, family, weight, slant);
 
-        public void DrawPositionedGlyphRun(
+        public unsafe void DrawPositionedGlyphRun(
             object fontCacheKey,
             ReadOnlySpan<byte> fontBytes,
             uint faceIndex,
@@ -785,6 +893,20 @@ public sealed class FerroRetainedPaintFrame : ILibreRetainedPaintFrame
             }
 
             FerroFont font = tree.GetOrLoadFont(renderer, fontCacheKey, fontBytes, faceIndex);
+            if (FerroHostLibraryLoader.HasSlot(renderer.Api, 62))
+            {
+                writer.DrawPositionedGlyphs(
+                    font.Handle,
+                    fontSize,
+                    baselineX,
+                    baselineY,
+                    rgba8,
+                    glyphIds,
+                    advances,
+                    offsetsXy);
+                return;
+            }
+
             FerroGlyphRun run = renderer.CreatePositionedGlyphRun(
                 font,
                 fontSize,
