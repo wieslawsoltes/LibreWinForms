@@ -124,7 +124,7 @@
                       Condition="'$(LibreWinFormsPlatform)' == 'FerroUI'" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsUseSystemWindowsForms)' == 'true'">
+  <ItemGroup Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsUseSystemWindowsForms)' == 'true' And ('$(Language)' == 'C#' Or '$(Language)' == '')">
     <Using Include="System.Drawing" />
     <Using Include="System.Windows.Forms" />
   </ItemGroup>
@@ -160,7 +160,7 @@
 
   <Target Name="_LibreWinFormsGenerateApplicationBootstrap"
           BeforeTargets="CoreCompile"
-          Condition="'$(LibreWinFormsGenerateApplicationBootstrap)' == 'true'">
+          Condition="'$(LibreWinFormsGenerateApplicationBootstrap)' == 'true' And ('$(Language)' == 'C#' Or '$(Language)' == '')">
     <PropertyGroup>
       <_LibreWinFormsApplicationBootstrapFile>$(IntermediateOutputPath)LibreWinForms.ApplicationBootstrap.g.cs</_LibreWinFormsApplicationBootstrapFile>
       <_LibreWinFormsRequireProGpuDrawingAbi Condition="'$(LibreWinFormsPlatform)' != 'FerroUI' Or '$(LibreWinFormsUseProGpuSystemDrawing)' != 'false'">true</_LibreWinFormsRequireProGpuDrawingAbi>
@@ -239,7 +239,7 @@
 
   <Target Name="_LibreWinFormsGenerateApplicationConfiguration"
           BeforeTargets="CoreCompile"
-          Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsUseSystemWindowsForms)' == 'true' And '$(LibreWinFormsGenerateApplicationConfiguration)' != 'false'">
+          Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsUseSystemWindowsForms)' == 'true' And '$(LibreWinFormsGenerateApplicationConfiguration)' != 'false' And ('$(Language)' == 'C#' Or '$(Language)' == '')">
     <PropertyGroup>
       <_LibreWinFormsApplicationConfigurationFile>$(IntermediateOutputPath)LibreWinForms.ApplicationConfiguration.g.cs</_LibreWinFormsApplicationConfigurationFile>
     </PropertyGroup>
@@ -267,4 +267,6 @@
       <Compile Include="$(_LibreWinFormsApplicationConfigurationFile)" AutoGen="true" DesignTime="true" Visible="false" />
     </ItemGroup>
   </Target>
+
+  <Import Project="$(MSBuildThisFileDirectory)LibreWinForms.Sdk.Languages.targets" />
 </Project>

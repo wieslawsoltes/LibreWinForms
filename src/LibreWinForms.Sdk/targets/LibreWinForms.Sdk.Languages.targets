@@ -1,0 +1,193 @@
+<Project>
+  <ItemGroup Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsUseSystemWindowsForms)' == 'true' And '$(Language)' == 'VB'">
+    <Import Include="System.Drawing" />
+    <Import Include="System.Windows.Forms" />
+  </ItemGroup>
+
+  <Target Name="_LibreWinFormsGenerateApplicationBootstrapVb"
+          BeforeTargets="CoreCompile"
+          Condition="'$(LibreWinFormsGenerateApplicationBootstrap)' == 'true' And '$(Language)' == 'VB'">
+    <PropertyGroup>
+      <_LibreWinFormsApplicationBootstrapFile>$(IntermediateOutputPath)LibreWinForms.ApplicationBootstrap.g.vb</_LibreWinFormsApplicationBootstrapFile>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(LibreWinFormsPlatform)' != 'FerroUI'">
+      <_LibreWinFormsApplicationBootstrapVbLine Include="&lt;Assembly: Global.LibreWinForms.Platform.LibrePlatformBootstrap(GetType(Global.LibreWinForms.Generated.LibreWinFormsApplicationBootstrap))&gt;" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="Namespace Global.LibreWinForms.Generated" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="    Friend NotInheritable Class LibreWinFormsApplicationBootstrap" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="        Public Shared Sub Initialize()" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="            Try" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="                RequireDrawingAbi()" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="            Catch ex As Global.System.Exception When TypeOf ex Is Global.System.TypeLoadException OrElse TypeOf ex Is Global.System.MissingMethodException OrElse TypeOf ex Is Global.System.IO.FileNotFoundException OrElse TypeOf ex Is Global.System.IO.FileLoadException" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="                Throw New Global.System.InvalidOperationException(&quot;LibreWinForms requires the aligned ProGPU System.Drawing.Common assembly. An already-loaded Microsoft System.Drawing.Common cannot be replaced in that load context. Remove the conflicting dependency and restart the process.&quot;, ex)" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="            End Try" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="            RegisterBackend()" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="        End Sub" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="        &lt;Global.System.Runtime.CompilerServices.MethodImpl(Global.System.Runtime.CompilerServices.MethodImplOptions.NoInlining)&gt;" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="        Private Shared Sub RequireDrawingAbi()" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="            Dim registered As Boolean = Global.ProGPU.SystemDrawing.NativeFontInteropServices.IsRegistered" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="        End Sub" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="        &lt;Global.System.Runtime.CompilerServices.MethodImpl(Global.System.Runtime.CompilerServices.MethodImplOptions.NoInlining)&gt;" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="        Private Shared Sub RegisterBackend()" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="            Dim startup As Global.LibreWinForms.ProGPU.ProGpuStartupOptions = Global.LibreWinForms.ProGPU.ProGpuStartupOptions.ParseProcessArguments()" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="            If startup.EnableNativeModalSessions Then" Condition="'$(LibreWinFormsDx12ShaderCompiler)' == 'Automatic'" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="                Global.LibreWinForms.ProGPU.ProGpuPlatform.Register(enableNativeModalSessions:=True)" Condition="'$(LibreWinFormsDx12ShaderCompiler)' == 'Automatic'" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="            Else" Condition="'$(LibreWinFormsDx12ShaderCompiler)' == 'Automatic'" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="                Global.LibreWinForms.ProGPU.ProGpuPlatform.Register()" Condition="'$(LibreWinFormsDx12ShaderCompiler)' == 'Automatic'" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="            End If" Condition="'$(LibreWinFormsDx12ShaderCompiler)' == 'Automatic'" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="            Global.LibreWinForms.ProGPU.ProGpuPlatform.Register(startup.EnableNativeModalSessions, New Global.ProGPU.Backend.WgpuDx12CompilerOptions(Global.ProGPU.Backend.WgpuDx12ShaderCompiler.$(_LibreWinFormsDx12CompilerEnum)))"
+                                                 Condition="'$(LibreWinFormsDx12ShaderCompiler)' == 'Dxc' Or '$(LibreWinFormsDx12ShaderCompiler)' == 'Fxc'" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="        End Sub" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="    End Class" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="End Namespace" />
+    </ItemGroup>
+
+    <ItemGroup Condition="'$(LibreWinFormsPlatform)' == 'FerroUI'">
+      <_LibreWinFormsApplicationBootstrapVbLine Include="&lt;Assembly: Global.LibreWinForms.Platform.LibrePlatformBootstrap(GetType(Global.LibreWinForms.Generated.LibreWinFormsApplicationBootstrap))&gt;" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="Namespace Global.LibreWinForms.Generated" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="    Friend NotInheritable Class LibreWinFormsApplicationBootstrap" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="        Public Shared Sub Initialize()" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="            RegisterBackend()" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="        End Sub" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="        &lt;Global.System.Runtime.CompilerServices.MethodImpl(Global.System.Runtime.CompilerServices.MethodImplOptions.NoInlining)&gt;" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="        Private Shared Sub RegisterBackend()" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="            Global.LibreWinForms.FerroUI.FerroPlatform.Register(Global.FerroUI.Host.Interop.FerroHostWindowBackend.$(_LibreWinFormsFerroWindowEnum), Global.FerroUI.Host.Interop.FerroHostRenderBackend.$(_LibreWinFormsFerroRenderEnum))" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="        End Sub" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="    End Class" />
+      <_LibreWinFormsApplicationBootstrapVbLine Include="End Namespace" />
+    </ItemGroup>
+
+    <WriteLinesToFile
+      File="$(_LibreWinFormsApplicationBootstrapFile)"
+      Lines="@(_LibreWinFormsApplicationBootstrapVbLine)"
+      Overwrite="true" />
+
+    <ItemGroup>
+      <Compile Include="$(_LibreWinFormsApplicationBootstrapFile)" AutoGen="true" DesignTime="true" Visible="false" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_LibreWinFormsGenerateApplicationConfigurationVb"
+          BeforeTargets="CoreCompile"
+          Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsUseSystemWindowsForms)' == 'true' And '$(LibreWinFormsGenerateApplicationConfiguration)' != 'false' And '$(Language)' == 'VB'">
+    <PropertyGroup>
+      <_LibreWinFormsApplicationConfigurationFile>$(IntermediateOutputPath)LibreWinForms.ApplicationConfiguration.g.vb</_LibreWinFormsApplicationConfigurationFile>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <_LibreWinFormsApplicationConfigurationVbLine Include="Friend Partial Class ApplicationConfiguration" />
+      <_LibreWinFormsApplicationConfigurationVbLine Include="    Friend Shared Sub Initialize()" />
+      <_LibreWinFormsApplicationConfigurationVbLine Include="        Global.System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(False)" />
+      <_LibreWinFormsApplicationConfigurationVbLine Include="        ConfigureHighDpiMode()" />
+      <_LibreWinFormsApplicationConfigurationVbLine Include="        ConfigureDefaultFont()" />
+      <_LibreWinFormsApplicationConfigurationVbLine Include="    End Sub" />
+      <_LibreWinFormsApplicationConfigurationVbLine Include="    Partial Private Shared Sub ConfigureHighDpiMode()" />
+      <_LibreWinFormsApplicationConfigurationVbLine Include="    End Sub" />
+      <_LibreWinFormsApplicationConfigurationVbLine Include="    Partial Private Shared Sub ConfigureDefaultFont()" />
+      <_LibreWinFormsApplicationConfigurationVbLine Include="    End Sub" />
+      <_LibreWinFormsApplicationConfigurationVbLine Include="End Class" />
+    </ItemGroup>
+
+    <WriteLinesToFile
+      File="$(_LibreWinFormsApplicationConfigurationFile)"
+      Lines="@(_LibreWinFormsApplicationConfigurationVbLine)"
+      Overwrite="true" />
+
+    <ItemGroup>
+      <Compile Include="$(_LibreWinFormsApplicationConfigurationFile)" AutoGen="true" DesignTime="true" Visible="false" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_LibreWinFormsGenerateApplicationBootstrapFs"
+          BeforeTargets="CoreCompile"
+          Condition="'$(LibreWinFormsGenerateApplicationBootstrap)' == 'true' And '$(Language)' == 'F#'">
+    <PropertyGroup>
+      <_LibreWinFormsApplicationBootstrapFile>$(IntermediateOutputPath)LibreWinForms.ApplicationBootstrap.g.fs</_LibreWinFormsApplicationBootstrapFile>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(LibreWinFormsPlatform)' != 'FerroUI'">
+      <_LibreWinFormsApplicationBootstrapFsLine Include="namespace LibreWinForms.Generated" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="type internal LibreWinFormsApplicationBootstrap =" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20[&lt;System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)&gt;]" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20static member private RequireDrawingAbi() =" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20%20%20%20%20ignore ProGPU.SystemDrawing.NativeFontInteropServices.IsRegistered" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20[&lt;System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)&gt;]" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20static member private RegisterBackend() =" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20%20%20%20%20let startup = LibreWinForms.ProGPU.ProGpuStartupOptions.ParseProcessArguments()" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20%20%20%20%20if startup.EnableNativeModalSessions then" Condition="'$(LibreWinFormsDx12ShaderCompiler)' == 'Automatic'" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20%20%20%20%20%20%20%20%20LibreWinForms.ProGPU.ProGpuPlatform.Register(enableNativeModalSessions = true)" Condition="'$(LibreWinFormsDx12ShaderCompiler)' == 'Automatic'" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20%20%20%20%20else" Condition="'$(LibreWinFormsDx12ShaderCompiler)' == 'Automatic'" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20%20%20%20%20%20%20%20%20LibreWinForms.ProGPU.ProGpuPlatform.Register()" Condition="'$(LibreWinFormsDx12ShaderCompiler)' == 'Automatic'" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20%20%20%20%20LibreWinForms.ProGPU.ProGpuPlatform.Register(startup.EnableNativeModalSessions, ProGPU.Backend.WgpuDx12CompilerOptions(ProGPU.Backend.WgpuDx12ShaderCompiler.$(_LibreWinFormsDx12CompilerEnum)))"
+                                                 Condition="'$(LibreWinFormsDx12ShaderCompiler)' == 'Dxc' Or '$(LibreWinFormsDx12ShaderCompiler)' == 'Fxc'" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20static member Initialize() =" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20%20%20%20%20try" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20%20%20%20%20%20%20%20%20LibreWinFormsApplicationBootstrap.RequireDrawingAbi()" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20%20%20%20%20with" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20%20%20%20%20| :? System.TypeLoadException" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20%20%20%20%20| :? System.MissingMethodException" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20%20%20%20%20| :? System.IO.FileNotFoundException" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20%20%20%20%20| :? System.IO.FileLoadException as error -&gt;" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20%20%20%20%20%20%20%20%20raise (System.InvalidOperationException(&quot;LibreWinForms requires the aligned ProGPU System.Drawing.Common assembly. An already-loaded Microsoft System.Drawing.Common cannot be replaced in that load context. Remove the conflicting dependency and restart the process.&quot;, error))" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20%20%20%20%20LibreWinFormsApplicationBootstrap.RegisterBackend()" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="module internal LibreWinFormsApplicationBootstrapAssembly =" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20[&lt;assembly: LibreWinForms.Platform.LibrePlatformBootstrap(typeof&lt;LibreWinFormsApplicationBootstrap&gt;)&gt;]" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20do ()" />
+    </ItemGroup>
+
+    <ItemGroup Condition="'$(LibreWinFormsPlatform)' == 'FerroUI'">
+      <_LibreWinFormsApplicationBootstrapFsLine Include="namespace LibreWinForms.Generated" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="type internal LibreWinFormsApplicationBootstrap =" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20[&lt;System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)&gt;]" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20static member private RegisterBackend() =" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20%20%20%20%20LibreWinForms.FerroUI.FerroPlatform.Register(FerroUI.Host.Interop.FerroHostWindowBackend.$(_LibreWinFormsFerroWindowEnum), FerroUI.Host.Interop.FerroHostRenderBackend.$(_LibreWinFormsFerroRenderEnum))" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20static member Initialize() =" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20%20%20%20%20LibreWinFormsApplicationBootstrap.RegisterBackend()" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="module internal LibreWinFormsApplicationBootstrapAssembly =" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20[&lt;assembly: LibreWinForms.Platform.LibrePlatformBootstrap(typeof&lt;LibreWinFormsApplicationBootstrap&gt;)&gt;]" />
+      <_LibreWinFormsApplicationBootstrapFsLine Include="%20%20%20%20do ()" />
+    </ItemGroup>
+
+    <WriteLinesToFile
+      File="$(_LibreWinFormsApplicationBootstrapFile)"
+      Lines="@(_LibreWinFormsApplicationBootstrapFsLine)"
+      Overwrite="true" />
+
+    <!-- F# requires earlier files to declare namespaces/modules and keeps EntryPoint/implicit main in the last file. -->
+    <ItemGroup>
+      <_LibreWinFormsExistingFsCompile Include="@(Compile)" />
+      <Compile Remove="@(Compile)" />
+      <Compile Include="$(_LibreWinFormsApplicationBootstrapFile)" AutoGen="true" DesignTime="true" Visible="false" />
+      <Compile Include="@(_LibreWinFormsExistingFsCompile)" />
+      <_LibreWinFormsExistingFsCompile Remove="@(_LibreWinFormsExistingFsCompile)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_LibreWinFormsGenerateApplicationConfigurationFs"
+          BeforeTargets="CoreCompile"
+          Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsUseSystemWindowsForms)' == 'true' And '$(LibreWinFormsGenerateApplicationConfiguration)' != 'false' And '$(Language)' == 'F#'">
+    <PropertyGroup>
+      <_LibreWinFormsApplicationConfigurationFile>$(IntermediateOutputPath)LibreWinForms.ApplicationConfiguration.g.fs</_LibreWinFormsApplicationConfigurationFile>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <_LibreWinFormsApplicationConfigurationFsLine Include="namespace global" />
+      <_LibreWinFormsApplicationConfigurationFsLine Include="type internal ApplicationConfiguration =" />
+      <_LibreWinFormsApplicationConfigurationFsLine Include="%20%20%20%20static member Initialize() =" />
+      <_LibreWinFormsApplicationConfigurationFsLine Include="%20%20%20%20%20%20%20%20System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false)" />
+    </ItemGroup>
+
+    <WriteLinesToFile
+      File="$(_LibreWinFormsApplicationConfigurationFile)"
+      Lines="@(_LibreWinFormsApplicationConfigurationFsLine)"
+      Overwrite="true" />
+
+    <ItemGroup>
+      <_LibreWinFormsExistingFsConfigCompile Include="@(Compile)" />
+      <Compile Remove="@(Compile)" />
+      <Compile Include="$(_LibreWinFormsApplicationConfigurationFile)" AutoGen="true" DesignTime="true" Visible="false" />
+      <Compile Include="@(_LibreWinFormsExistingFsConfigCompile)" />
+      <_LibreWinFormsExistingFsConfigCompile Remove="@(_LibreWinFormsExistingFsConfigCompile)" />
+    </ItemGroup>
+  </Target>
+</Project>

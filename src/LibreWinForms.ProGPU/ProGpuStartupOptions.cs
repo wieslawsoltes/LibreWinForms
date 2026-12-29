@@ -19,6 +19,16 @@ public readonly record struct ProGpuStartupOptions
     public static ProGpuStartupOptions ParseArguments(ReadOnlySpan<string> arguments)
         => ParseArguments(arguments, OperatingSystem.IsMacOS());
 
+    /// <summary>
+    /// Reads startup switches from <see cref="Environment.GetCommandLineArgs"/> without requiring
+    /// <see cref="ReadOnlySpan{T}"/> support from the caller's language (such as Visual Basic).
+    /// </summary>
+    public static ProGpuStartupOptions ParseProcessArguments()
+    {
+        string[] args = Environment.GetCommandLineArgs();
+        return ParseArguments(args.Length > 1 ? args.AsSpan(1) : ReadOnlySpan<string>.Empty);
+    }
+
     internal static ProGpuStartupOptions ParseArguments(ReadOnlySpan<string> arguments, bool isMacOS)
     {
         bool requested = false;
