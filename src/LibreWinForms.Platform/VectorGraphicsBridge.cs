@@ -123,6 +123,37 @@ public interface ILibreVectorDrawSink
         float strokeWidth,
         LibreVectorLineCap cap);
 
+    void DrawPolyline(
+        ReadOnlySpan<float> pointsXy,
+        uint strokeRgba8,
+        float strokeWidth,
+        LibreVectorLineCap cap,
+        LibreVectorLineJoin join,
+        bool closed)
+    {
+        int pointCount = pointsXy.Length / 2;
+        if (pointCount < 2 || strokeRgba8 == 0u || strokeWidth <= 0f)
+        {
+            return;
+        }
+
+        Span<LibreVectorPathVerb> verbs = pointCount + (closed ? 1 : 0) <= 64
+            ? stackalloc LibreVectorPathVerb[pointCount + (closed ? 1 : 0)]
+            : new LibreVectorPathVerb[pointCount + (closed ? 1 : 0)];
+        verbs[0] = LibreVectorPathVerb.MoveTo;
+        for (int i = 1; i < pointCount; i++)
+        {
+            verbs[i] = LibreVectorPathVerb.LineTo;
+        }
+
+        if (closed)
+        {
+            verbs[pointCount] = LibreVectorPathVerb.Close;
+        }
+
+        DrawPath(verbs, pointsXy[..(pointCount * 2)], LibreVectorFillRule.NonZero, 0u, strokeRgba8, strokeWidth, cap, join, 10f, 0f, []);
+    }
+
     void DrawPath(
         ReadOnlySpan<LibreVectorPathVerb> verbs,
         ReadOnlySpan<float> coords,
@@ -922,6 +953,18 @@ internal sealed class ProGpuVectorRecordingSession : ILibreVectorRecordingSessio
         try
         {
             PopulateDashes(cmd.Pen);
+            if (fillRgba == 0u && strokeRgba != 0u && strokeWidth > 0f && _dashesScratch.Count == 0)
+            {
+                sink.DrawPolyline(
+                    System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_coordsScratch),
+                    strokeRgba,
+                    strokeWidth,
+                    cap,
+                    join,
+                    cmd.IsClosed);
+                return;
+            }
+
             sink.DrawPath(
                 System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_verbsScratch),
                 System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_coordsScratch),
@@ -1664,6 +1707,41 @@ internal sealed class ProGpuVectorRecordingSession : ILibreVectorRecordingSessio
         List<PathSegment> segs = fig.Segments;
         const float Eps = 0.02f;
 
+        // Case 0: Axis-aligned ellipse created via AddEllipse (2 180-degree ArcSegments with equal radii).
+        if (segs.Count == 2 && segs[0] is ArcSegment ea0 && segs[1] is ArcSegment ea1)
+        {
+            if (MathF.Abs(ea0.RotationAngle) <= Eps && MathF.Abs(ea1.RotationAngle) <= Eps)
+            {
+                float erx = MathF.Abs(ea0.Size.X);
+                float ery = MathF.Abs(ea0.Size.Y);
+                if (erx > Eps && ery > Eps
+                    && MathF.Abs(MathF.Abs(ea1.Size.X) - erx) <= 0.1f
+                    && MathF.Abs(MathF.Abs(ea1.Size.Y) - ery) <= 0.1f)
+                {
+                    Vector2 p0 = fig.StartPoint;
+                    Vector2 p1 = ea0.Point;
+                    Vector2 p2 = ea1.Point;
+                    if (MathF.Abs(p2.X - p0.X) <= 0.15f && MathF.Abs(p2.Y - p0.Y) <= 0.15f)
+                    {
+                        bool horizSplit = MathF.Abs(p1.Y - p0.Y) <= 0.15f && MathF.Abs(MathF.Abs(p1.X - p0.X) - (2f * erx)) <= 0.2f;
+                        bool vertSplit = MathF.Abs(p1.X - p0.X) <= 0.15f && MathF.Abs(MathF.Abs(p1.Y - p0.Y) - (2f * ery)) <= 0.2f;
+                        if (horizSplit || vertSplit)
+                        {
+                            float cx = (p0.X + p1.X) * 0.5f;
+                            float cy = (p0.Y + p1.Y) * 0.5f;
+                            x = cx - erx;
+                            y = cy - ery;
+                            width = erx * 2f;
+                            height = ery * 2f;
+                            rx = erx;
+                            ry = ery;
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+
         // Case 1: Axis-aligned rectangle (3 or 4 LineSegments).
         if (segs.Count is 3 or 4)
         {
@@ -1978,35 +2056,35 @@ internal sealed class ProGpuVectorRecordingSession : ILibreVectorRecordingSessio
 
     private static uint MapBlendMode(GpuBlendMode mode) => mode switch
     {
-        GpuBlendMode.SrcOver => 0u,
-        GpuBlendMode.Src => 1u,
-        GpuBlendMode.Dst => 2u,
-        GpuBlendMode.SrcIn => 3u,
-        GpuBlendMode.DstIn => 4u,
-        GpuBlendMode.SrcOut => 5u,
-        GpuBlendMode.DstOut => 6u,
-        GpuBlendMode.SrcAtop => 7u,
-        GpuBlendMode.DstAtop => 8u,
-        GpuBlendMode.Xor => 9u,
-        GpuBlendMode.DstOver => 10u,
-        GpuBlendMode.Multiply => 11u,
-        GpuBlendMode.Screen => 12u,
-        GpuBlendMode.Darken => 13u,
-        GpuBlendMode.Lighten => 14u,
-        GpuBlendMode.Exclusion => 15u,
-        GpuBlendMode.Plus => 16u,
-        GpuBlendMode.Clear => 17u,
-        GpuBlendMode.Overlay => 18u,
-        GpuBlendMode.ColorDodge => 19u,
-        GpuBlendMode.ColorBurn => 20u,
-        GpuBlendMode.HardLight => 21u,
-        GpuBlendMode.SoftLight => 22u,
-        GpuBlendMode.Difference => 23u,
+        GpuBlendMode.SrcOver => 1u,
+        GpuBlendMode.Src => 2u,
+        GpuBlendMode.Clear => 2u,
+        GpuBlendMode.Dst => 3u,
+        GpuBlendMode.DstOver => 4u,
+        GpuBlendMode.SrcIn => 5u,
+        GpuBlendMode.DstIn => 6u,
+        GpuBlendMode.SrcOut => 7u,
+        GpuBlendMode.DstOut => 8u,
+        GpuBlendMode.SrcAtop => 9u,
+        GpuBlendMode.DstAtop => 10u,
+        GpuBlendMode.Xor => 11u,
+        GpuBlendMode.Plus => 12u,
+        GpuBlendMode.Screen => 13u,
+        GpuBlendMode.Overlay => 14u,
+        GpuBlendMode.Darken => 15u,
+        GpuBlendMode.Lighten => 16u,
+        GpuBlendMode.ColorDodge => 17u,
+        GpuBlendMode.ColorBurn => 18u,
+        GpuBlendMode.HardLight => 19u,
+        GpuBlendMode.SoftLight => 20u,
+        GpuBlendMode.Difference => 21u,
+        GpuBlendMode.Exclusion => 22u,
+        GpuBlendMode.Multiply => 23u,
         GpuBlendMode.Hue => 24u,
         GpuBlendMode.Saturation => 25u,
         GpuBlendMode.Color => 26u,
         GpuBlendMode.Luminosity => 27u,
-        _ => 0u,
+        _ => 1u,
     };
 }
 #endif

@@ -657,13 +657,17 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow, I
             }
         }
 
+        bool wasPending = _paintPending;
         _paintPending = true;
         if (requestNativeRedraw)
         {
             _nativeWindow.RequestRedraw();
         }
 
-        _dispatcher.Wake();
+        if (!wasPending || !_dispatcher.CheckAccess())
+        {
+            _dispatcher.Wake();
+        }
     }
 
     public void PresentPendingPaint()
@@ -1105,13 +1109,25 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow, I
                 return;
             }
 
+            case FerroHostEventKind.Suspended:
+            case FerroHostEventKind.MemoryWarning:
+                return;
+
+            case FerroHostEventKind.ThemeChanged:
+            {
+                EnqueueDirtyPaint(dirtyRectangle: null, requestNativeRedraw: false);
+                return;
+            }
+
             default:
             {
                 if (!_enabled && record.Kind is FerroHostEventKind.Key
                     or FerroHostEventKind.TextInput
                     or FerroHostEventKind.PointerMoved
                     or FerroHostEventKind.PointerButton
-                    or FerroHostEventKind.PointerWheel)
+                    or FerroHostEventKind.PointerWheel
+                    or FerroHostEventKind.Touch
+                    or FerroHostEventKind.PinchGesture)
                 {
                     return;
                 }

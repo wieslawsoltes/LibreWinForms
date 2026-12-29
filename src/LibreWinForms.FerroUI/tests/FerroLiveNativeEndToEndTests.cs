@@ -28,8 +28,8 @@ public sealed class FerroLiveNativeEndToEndTests
         sizeof(FerroHostTextMetrics).Should().Be(24);
         sizeof(FerroHostGradientStop).Should().Be(8);
         sizeof(FerroHostUiQuad).Should().Be(120);
-        // Header + 61 function pointers (8 bytes for 2 u32s + 61 * sizeof(nint))
-        sizeof(FerroHostApi).Should().Be(8 + (61 * sizeof(nint)));
+        // Header + 64 function pointers (8 bytes for 2 u32s + 64 * sizeof(nint))
+        sizeof(FerroHostApi).Should().Be(8 + (64 * sizeof(nint)));
     }
 
     [Fact]

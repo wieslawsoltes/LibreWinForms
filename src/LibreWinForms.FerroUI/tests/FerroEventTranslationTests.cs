@@ -190,6 +190,93 @@ public sealed class FerroEventTranslationTests
         }
     }
 
+    [Fact]
+    public void Fhe1EventRing_TranslatesTouchPinchGestureAndPointerCancelEvents()
+    {
+        FerroHostEventRecord touchDown = new()
+        {
+            Kind = FerroHostEventKind.Touch,
+            Flags = 0u, // phase 0 = began
+            Window = 200UL,
+            TimestampMs = 2000UL,
+            F32_0 = 40f,
+            F32_1 = 80f,
+            F32_2 = 0.75f,
+            I32_0 = 1,
+        };
+
+        FerroHostEventRecord touchMove = new()
+        {
+            Kind = FerroHostEventKind.Touch,
+            Flags = 1u, // phase 1 = moved
+            Window = 200UL,
+            TimestampMs = 2001UL,
+            F32_0 = 45f,
+            F32_1 = 82f,
+            I32_0 = 1,
+        };
+
+        FerroHostEventRecord touchUp = new()
+        {
+            Kind = FerroHostEventKind.Touch,
+            Flags = 2u, // phase 2 = ended
+            Window = 200UL,
+            TimestampMs = 2002UL,
+            F32_0 = 45f,
+            F32_1 = 82f,
+            I32_0 = 1,
+        };
+
+        FerroHostEventRecord pointerCancel = new()
+        {
+            Kind = FerroHostEventKind.PointerCancel,
+            Flags = 0u,
+            Window = 200UL,
+            TimestampMs = 2003UL,
+            F32_0 = 45f,
+            F32_1 = 82f,
+        };
+
+        FerroHostEventRecord pinch = new()
+        {
+            Kind = FerroHostEventKind.PinchGesture,
+            Flags = 0u,
+            Window = 200UL,
+            TimestampMs = 2004UL,
+            F32_0 = 100f,
+            F32_1 = 100f,
+            F32_2 = 1.25f, // +25% zoom
+        };
+
+        byte[] ring = BuildEventRing(touchDown, touchMove, touchUp, pointerCancel, pinch);
+        FerroEventReader reader = new(ring);
+        reader.IsValid.Should().BeTrue();
+        reader.EventCount.Should().Be(5);
+
+        List<LibreInputEvent> translated = [];
+        foreach (FerroHostEventRecord rec in reader.AsSpan())
+        {
+            if (FerroInputTranslator.TryTranslateInputEvent(
+                in rec,
+                LibreWindowCoordinateMode.DevicePixels,
+                dpiScale: 1.0,
+                framebufferScale: 1.0,
+                out LibreInputEvent ev))
+            {
+                translated.Add(ev);
+            }
+        }
+
+        translated.Should().HaveCount(5);
+        translated[0].Kind.Should().Be(LibreInputEventKind.PointerDown);
+        translated[0].Button.Should().Be(LibrePointerButton.Primary);
+        translated[1].Kind.Should().Be(LibreInputEventKind.PointerMove);
+        translated[2].Kind.Should().Be(LibreInputEventKind.PointerUp);
+        translated[3].Kind.Should().Be(LibreInputEventKind.PointerLeave);
+        translated[4].Kind.Should().Be(LibreInputEventKind.PointerWheel);
+        translated[4].Modifiers.Should().Be(LibreInputModifiers.Control);
+    }
+
     private static FerroHostEventRecord CreateInlineTextRecord(
         FerroHostEventKind kind,
         uint flags,

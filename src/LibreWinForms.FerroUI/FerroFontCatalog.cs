@@ -566,6 +566,27 @@ public sealed class FerroFontCatalog : ILibreFontCatalog
             yield break;
         }
 
+        if (OperatingSystem.IsBrowser())
+        {
+            yield break;
+        }
+
+        if (OperatingSystem.IsAndroid())
+        {
+            yield return "/system/fonts";
+            yield return "/product/fonts";
+            yield return "/vendor/fonts";
+            yield break;
+        }
+
+        if (OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst())
+        {
+            yield return "/System/Library/Fonts";
+            yield return "/System/Library/Fonts/Core";
+            yield return "/System/Library/Fonts/CoreAddition";
+            yield break;
+        }
+
         if (OperatingSystem.IsMacOS())
         {
             yield return "/System/Library/Fonts";

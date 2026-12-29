@@ -79,6 +79,10 @@ class FerroUiSdkTests(unittest.TestCase):
             ("X11", "VelloCpu", "X11", "VelloCpu"),
             ("Vnc", "Headless", "Vnc", "SoftwareHeadless"),
             ("Browser", "ProGpuRust", "Browser", "ProGpuRust"),
+            ("LinuxFb", "SkiaGraphite", "LinuxFb", "SkiaGraphite"),
+            ("Android", "SkiaGraphite", "Android", "SkiaGraphite"),
+            ("IOS", "SkiaGraphite", "IOS", "SkiaGraphite"),
+            ("Win32", "VelloHybrid", "Win32", "VelloHybrid"),
         ]
         for win, ren, exp_win, exp_ren in cases:
             with self.subTest(window=win, render=ren):
@@ -128,6 +132,18 @@ class FerroUiSdkTests(unittest.TestCase):
         )
         self.assertNotEqual(rc2, 0, diag2)
         self.assertIn("Unsupported LibreWinFormsRenderingBackend", diag2)
+
+    def test_ferroui_admits_mobile_and_browser_target_frameworks(self):
+        for tfm in ("net10.0-android", "net10.0-ios", "net10.0-maccatalyst", "net10.0-browser"):
+            with self.subTest(tfm=tfm):
+                rc, diag, data, code = self.evaluate(
+                    TargetFramework=tfm,
+                    LibreWinFormsPlatform="FerroUI",
+                    LibreWinFormsWindowBackend="Auto",
+                    LibreWinFormsRenderingBackend="SkiaGraphite",
+                )
+                self.assertEqual(rc, 0, diag)
+                self.assertIn("FerroHostRenderBackend.SkiaGraphite", code)
 
 
 if __name__ == "__main__":

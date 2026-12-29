@@ -26,6 +26,7 @@ public enum LibreWindowBackendKind
     Android = 7,
     IOS = 8,
     Browser = 9,
+    LinuxFb = 10,
 }
 
 /// <summary>Selects the 2D rendering engine used by a pluggable platform provider.</summary>
@@ -41,6 +42,7 @@ public enum LibreRenderBackendKind
     ProGpu = 7,
     ProGpuRust = 8,
     SoftwareHeadless = 9,
+    SkiaGraphite = 10,
 }
 
 /// <summary>Typed configuration used when resolving and constructing a pluggable platform backend.</summary>
@@ -173,6 +175,13 @@ public sealed record LibrePlatformSelectionOptions(
             case "wasm":
                 kind = LibreWindowBackendKind.Browser;
                 return true;
+            case "linuxfb":
+            case "linux-fb":
+            case "linuxframebuffer":
+            case "linux-framebuffer":
+            case "fbdev":
+                kind = LibreWindowBackendKind.LinuxFb;
+                return true;
             default:
                 kind = LibreWindowBackendKind.Auto;
                 return false;
@@ -194,6 +203,12 @@ public sealed record LibrePlatformSelectionOptions(
                 return true;
             case "skia":
                 kind = LibreRenderBackendKind.Skia;
+                return true;
+            case "skiagraphite":
+            case "skia-graphite":
+            case "skia_graphite":
+            case "graphite":
+                kind = LibreRenderBackendKind.SkiaGraphite;
                 return true;
             case "vellocpu":
             case "vello-cpu":

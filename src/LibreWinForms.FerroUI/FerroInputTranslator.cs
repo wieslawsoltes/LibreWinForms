@@ -381,6 +381,7 @@ public static class FerroInputTranslator
             }
 
             case FerroHostEventKind.PointerLeft:
+            case FerroHostEventKind.PointerCancel:
             {
                 LibrePoint managedPos = LibreWindowCoordinates.ToManagedPoint(
                     record.F32_0,
@@ -406,6 +407,81 @@ public static class FerroInputTranslator
                         Button: -1,
                         ClickCount: 0,
                         TranslateNativePointerModifiers(record.Flags)),
+                };
+                return true;
+            }
+
+            case FerroHostEventKind.Touch:
+            {
+                FerroEventReader.UnpackTouch(
+                    in record,
+                    out float tx,
+                    out float ty,
+                    out _,
+                    out uint phase,
+                    out uint rawMods,
+                    out _);
+                LibrePoint managedPos = LibreWindowCoordinates.ToManagedPoint(tx, ty, coordinateMode, dpiScale, framebufferScale);
+                (LibreInputEventKind evtKind, LibreNativePointerKind nativeKind, LibrePointerButton btn, int btnCode, int clicks) = phase switch
+                {
+                    0u => (LibreInputEventKind.PointerDown, LibreNativePointerKind.Down, LibrePointerButton.Primary, 0, 1),
+                    1u => (LibreInputEventKind.PointerMove, LibreNativePointerKind.Move, LibrePointerButton.None, -1, 0),
+                    2u => (LibreInputEventKind.PointerUp, LibreNativePointerKind.Up, LibrePointerButton.Primary, 0, 0),
+                    _ => (LibreInputEventKind.PointerLeave, LibreNativePointerKind.Leave, LibrePointerButton.None, -1, 0),
+                };
+                inputEvent = new LibreInputEvent(
+                    evtKind,
+                    timestamp,
+                    TranslateModifiers(rawMods),
+                    LibreKey.Unknown,
+                    Text: null,
+                    managedPos,
+                    Delta: default,
+                    Button: btn)
+                {
+                    NativePointer = new LibreNativePointerMetadata(
+                        nativeKind,
+                        tx,
+                        ty,
+                        timestampSeconds,
+                        Button: btnCode,
+                        ClickCount: clicks,
+                        TranslateNativePointerModifiers(rawMods)),
+                };
+                return true;
+            }
+
+            case FerroHostEventKind.PinchGesture:
+            {
+                FerroEventReader.UnpackPinchGesture(
+                    in record,
+                    out float gx,
+                    out float gy,
+                    out float dx,
+                    out float dy,
+                    out _,
+                    out uint rawMods);
+                LibrePoint managedPos = LibreWindowCoordinates.ToManagedPoint(gx, gy, coordinateMode, dpiScale, framebufferScale);
+                int wheelX = (int)Math.Round(dx * WheelDeltaPerDetent, MidpointRounding.AwayFromZero);
+                int wheelY = (int)Math.Round(dy * WheelDeltaPerDetent, MidpointRounding.AwayFromZero);
+                inputEvent = new LibreInputEvent(
+                    LibreInputEventKind.PointerWheel,
+                    timestamp,
+                    TranslateModifiers(rawMods) | LibreInputModifiers.Control,
+                    LibreKey.Unknown,
+                    Text: null,
+                    managedPos,
+                    new LibrePoint(wheelX, wheelY),
+                    Button: LibrePointerButton.None)
+                {
+                    NativePointer = new LibreNativePointerMetadata(
+                        LibreNativePointerKind.Scroll,
+                        gx,
+                        gy,
+                        timestampSeconds,
+                        Button: -1,
+                        ClickCount: 0,
+                        TranslateNativePointerModifiers(rawMods) | LibreNativePointerModifiers.Control),
                 };
                 return true;
             }
