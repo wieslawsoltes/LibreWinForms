@@ -1253,7 +1253,10 @@ public class ComponentTray : ScrollableControl, IExtenderProvider, ISelectionUIH
             {
                 _mouseDragStart = new Point(e.X, e.Y);
                 Capture = true;
+#if !LIBREWINFORMS_PORTABLE
+                // No portable platform confines the cursor; the capture keeps the rubber band with the tray.
                 Cursor.Clip = RectangleToScreen(ClientRectangle);
+#endif
             }
             else
             {

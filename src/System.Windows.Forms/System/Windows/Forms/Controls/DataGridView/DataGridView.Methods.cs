@@ -3378,7 +3378,11 @@ public partial class DataGridView
     private void CaptureMouse(Rectangle cursorClip)
     {
         Capture = true;
+#if !LIBREWINFORMS_PORTABLE
+        // No portable platform confines the cursor. The capture keeps the drag with the grid, and the resize and
+        // reorder code clamps the positions it gets.
         Cursor.Clip = RectangleToScreen(cursorClip);
+#endif
     }
 
     private void ClearRegionCache()
