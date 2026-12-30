@@ -1,0 +1,22 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework Condition="'$(TargetFramework)' == ''">net10.0-browser</TargetFramework>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">browser-wasm</RuntimeIdentifier>
+    <OutputType Condition="'$(OutputType)' == ''">Exe</OutputType>
+    <LibreWinFormsPlatform>FerroUI</LibreWinFormsPlatform>
+    <LibreWinFormsWindowBackend Condition="'$(LibreWinFormsWindowBackend)' == ''">Browser</LibreWinFormsWindowBackend>
+    <LibreWinFormsRenderingBackend Condition="'$(LibreWinFormsRenderingBackend)' == ''">VelloCpu</LibreWinFormsRenderingBackend>
+    <WasmBuildNative Condition="'$(WasmBuildNative)' == ''">true</WasmBuildNative>
+    <!-- Match Rust stable wasm32-unknown-emscripten std (-fexceptions) while keeping WASM SIMD128 enabled -->
+    <WasmEnableExceptionHandling Condition="'$(WasmEnableExceptionHandling)' == ''">false</WasmEnableExceptionHandling>
+    <WasmEnableSIMD Condition="'$(WasmEnableSIMD)' == ''">true</WasmEnableSIMD>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <_LibreWinFormsSkipMicrosoftNetSdkTargets>true</_LibreWinFormsSkipMicrosoftNetSdkTargets>
+  </PropertyGroup>
+
+  <Import Sdk="Microsoft.NET.Sdk.WebAssembly" Project="Sdk.props" />
+  <Import Project="$(MSBuildThisFileDirectory)..\..\LibreWinForms.Sdk\Sdk\Sdk.props"
+          Condition="Exists('$(MSBuildThisFileDirectory)..\..\LibreWinForms.Sdk\Sdk\Sdk.props')" />
+  <Import Sdk="LibreWinForms.Sdk" Project="Sdk.props"
+          Condition="!Exists('$(MSBuildThisFileDirectory)..\..\LibreWinForms.Sdk\Sdk\Sdk.props')" />
+</Project>

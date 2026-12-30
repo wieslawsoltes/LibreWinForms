@@ -124,7 +124,7 @@ public sealed class FerroHostRuntime : IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             EnsureNativeLoadedLocked();
-            _eventLoop ??= FerroEventLoop.Create(_options.WindowBackend);
+            _eventLoop ??= FerroEventLoop.Create(ResolveEffectiveWindowBackend(_options.WindowBackend));
             _renderer ??= FerroRenderer.Create(
                 _options.RenderBackend,
                 _options.MaxGpuCacheBytes > 0
@@ -133,6 +133,33 @@ public sealed class FerroHostRuntime : IDisposable
             _compositor ??= _renderer.CreateCompositor(
                 FerroHostCompositorConfig.CreateDefault(_options.CompositorFlags, _options.MaxDirtyRects));
         }
+    }
+
+    private static FerroHostWindowBackend ResolveEffectiveWindowBackend(FerroHostWindowBackend requested)
+    {
+        FerroHostCapabilities caps = FerroHostLibraryLoader.Capabilities;
+        if (requested == FerroHostWindowBackend.Android && (caps & FerroHostCapabilities.WinAndroid) == 0)
+        {
+            return FerroHostWindowBackend.Headless;
+        }
+
+        if (requested == FerroHostWindowBackend.IOS && (caps & FerroHostCapabilities.WinIOS) == 0)
+        {
+            return FerroHostWindowBackend.Headless;
+        }
+
+        if (requested == FerroHostWindowBackend.Browser && (caps & FerroHostCapabilities.WinBrowser) == 0)
+        {
+            return FerroHostWindowBackend.Headless;
+        }
+
+        if (requested == FerroHostWindowBackend.Auto &&
+            (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() || OperatingSystem.IsBrowser()))
+        {
+            return FerroHostWindowBackend.Headless;
+        }
+
+        return requested;
     }
 
     private void EnsureEventLoopInitialized()
@@ -147,7 +174,7 @@ public sealed class FerroHostRuntime : IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             EnsureNativeLoadedLocked();
-            _eventLoop ??= FerroEventLoop.Create(_options.WindowBackend);
+            _eventLoop ??= FerroEventLoop.Create(ResolveEffectiveWindowBackend(_options.WindowBackend));
         }
     }
 

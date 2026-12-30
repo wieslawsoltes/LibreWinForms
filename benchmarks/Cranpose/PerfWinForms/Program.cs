@@ -85,9 +85,36 @@ public static class DeviceFonts
         string path = Path.Combine(Launch.FontsFolder, fileName);
         if (File.Exists(path))
         {
-            try { _collection!.AddFontFile(path); }
-            catch { /* Fallback to generic family if font load unavailable */ }
+            try { _collection!.AddFontFile(path); return; }
+            catch { /* Fallback to embedded resource or generic family */ }
         }
+
+        try
+        {
+            var asm = typeof(DeviceFonts).Assembly;
+            string? resName = asm.GetManifestResourceNames()
+                .FirstOrDefault(n => n.EndsWith(fileName, StringComparison.OrdinalIgnoreCase));
+            if (resName is not null)
+            {
+                using Stream? stream = asm.GetManifestResourceStream(resName);
+                if (stream is not null)
+                {
+                    byte[] bytes = new byte[stream.Length];
+                    stream.ReadExactly(bytes);
+                    IntPtr ptr = System.Runtime.InteropServices.Marshal.AllocCoTaskMem(bytes.Length);
+                    try
+                    {
+                        System.Runtime.InteropServices.Marshal.Copy(bytes, 0, ptr, bytes.Length);
+                        _collection!.AddMemoryFont(ptr, bytes.Length);
+                    }
+                    finally
+                    {
+                        System.Runtime.InteropServices.Marshal.FreeCoTaskMem(ptr);
+                    }
+                }
+            }
+        }
+        catch { /* Fallback to generic family if font load unavailable */ }
     }
 
     public static FontFamily Roboto
@@ -267,6 +294,7 @@ public sealed class PerfForm : Form
     }
 }
 
+#if !LIBREWINFORMS_ANDROID && !LIBREWINFORMS_BROWSER
 internal static class Program
 {
     [STAThread]
@@ -281,3 +309,4 @@ internal static class Program
         Application.Run(form);
     }
 }
+#endif

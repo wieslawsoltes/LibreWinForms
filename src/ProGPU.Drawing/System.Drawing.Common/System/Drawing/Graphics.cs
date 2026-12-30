@@ -44,6 +44,7 @@ public partial class Graphics :
     private readonly WgpuContext? _targetContext;
     private readonly Action? _completed;
     private readonly Action<FlushIntention>? _flushed;
+    private readonly Action<int, object, uint, int, int, Func<byte[]>>? _directCpuBitmapRecorder;
     private readonly PortableMetafileRecordingSession? _metafileRecording;
     // Device/host state is immutable; public Transform APIs mutate only _transform.
     private readonly Matrix3x2 _baseTransform;
@@ -356,7 +357,8 @@ public partial class Graphics :
         PortableMetafileRecordingSession? metafileRecording = null,
         float dpiX = 96f,
         float dpiY = 96f,
-        float? glyphRasterDpiScale = null)
+        float? glyphRasterDpiScale = null,
+        Action<int, object, uint, int, int, Func<byte[]>>? directCpuBitmapRecorder = null)
     {
         ValidateDpi(dpiX, nameof(dpiX));
         ValidateDpi(dpiY, nameof(dpiY));
@@ -370,6 +372,7 @@ public partial class Graphics :
         _targetContext = targetContext;
         _completed = completed;
         _flushed = flushed;
+        _directCpuBitmapRecorder = directCpuBitmapRecorder;
         _metafileRecording = metafileRecording;
     }
 
@@ -708,6 +711,30 @@ public partial class Graphics :
             deviceBounds, targetContext, completed, flushed, dpiX, dpiY, glyphRasterDpiScale);
     }
 
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static Graphics FromProGpuDrawingContext(
+        DrawingContext drawingContext,
+        RectangleF deviceBounds,
+        Matrix4x4 outerTransform,
+        float dpiX,
+        float dpiY,
+        Action<int, object, uint, int, int, Func<byte[]>>? directCpuBitmapRecorder)
+    {
+        if (!IsFiniteNonNegative(deviceBounds))
+        {
+            throw new ArgumentOutOfRangeException(nameof(deviceBounds),
+                "Device bounds must be finite and have non-negative dimensions.");
+        }
+
+        return FromProGpuDrawingContextCore(
+            drawingContext,
+            outerTransform,
+            deviceBounds,
+            dpiX: dpiX,
+            dpiY: dpiY,
+            directCpuBitmapRecorder: directCpuBitmapRecorder);
+    }
+
     private static Graphics FromProGpuDrawingContextCore(
         DrawingContext drawingContext,
         Matrix4x4 outerTransform,
@@ -717,7 +744,8 @@ public partial class Graphics :
         Action<FlushIntention>? flushed = null,
         float dpiX = 96f,
         float dpiY = 96f,
-        float? glyphRasterDpiScale = null)
+        float? glyphRasterDpiScale = null,
+        Action<int, object, uint, int, int, Func<byte[]>>? directCpuBitmapRecorder = null)
     {
         ArgumentNullException.ThrowIfNull(drawingContext);
         if (!IsFinite2DAffineTransform(outerTransform))
@@ -743,7 +771,8 @@ public partial class Graphics :
             flushed,
             dpiX: dpiX,
             dpiY: dpiY,
-            glyphRasterDpiScale: glyphRasterDpiScale);
+            glyphRasterDpiScale: glyphRasterDpiScale,
+            directCpuBitmapRecorder: directCpuBitmapRecorder);
     }
 
     private static bool IsFiniteNonNegative(RectangleF bounds) =>
@@ -2223,7 +2252,13 @@ public partial class Graphics :
                 "The texture fill exceeds the retained tile safety limit.");
         }
 
-        GpuTexture retainedTexture = RetainBitmapTexture(bitmap);
+        uint directGen = 0u;
+        int directW = 0;
+        int directH = 0;
+        Func<byte[]>? directReadRgba = null;
+        bool useDirectCpuBitmap = _directCpuBitmapRecorder is not null
+            && bitmap.TryCaptureDirectRgbaPixels(out directGen, out directW, out directH, out directReadRgba);
+        GpuTexture? retainedTexture = useDirectCpuBitmap ? null : RetainBitmapTexture(bitmap);
         var sourceRect = new Rect(0f, 0f, tileWidth, tileHeight);
         var destinationRect = new Rect(0f, 0f, tileWidth, tileHeight);
         WrapMode wrapMode = brush.WrapMode;
@@ -2247,12 +2282,29 @@ public partial class Graphics :
                     * brushTransform
                     * graphicsTransform;
 
-                _context.DrawTexture(
-                    retainedTexture,
-                    destinationRect,
-                    sourceRect,
-                    ToMatrix4x4(tileTransform),
-                    samplingMode);
+                if (useDirectCpuBitmap)
+                {
+                    int cmdIndex = _context.Commands.Count;
+                    _directCpuBitmapRecorder!(cmdIndex, bitmap, directGen, directW, directH, directReadRgba!);
+                    _context.Commands.Add(new RenderCommand
+                    {
+                        Type = RenderCommandType.DrawTexture,
+                        Texture = null,
+                        Rect = destinationRect,
+                        SrcRect = sourceRect,
+                        Transform = ToMatrix4x4(tileTransform),
+                        TextureSamplingMode = samplingMode
+                    });
+                }
+                else
+                {
+                    _context.DrawTexture(
+                        retainedTexture!,
+                        destinationRect,
+                        sourceRect,
+                        ToMatrix4x4(tileTransform),
+                        samplingMode);
+                }
             }
         }
     }
@@ -5066,7 +5118,7 @@ public partial class Graphics :
 
         using (adjustedBitmap)
         {
-            GpuTexture retainedTexture = RetainBitmapTexture(adjustedBitmap ?? bitmap);
+            Bitmap effectiveBitmap = adjustedBitmap ?? bitmap;
             Rect source = sourceRect.Width > 0f && sourceRect.Height > 0f
                 ? new Rect(sourceRect.X, sourceRect.Y, sourceRect.Width, sourceRect.Height)
                 : Rect.Empty;
@@ -5082,6 +5134,32 @@ public partial class Graphics :
             float bottom = MathF.Max(
                 MathF.Max(destination0.Y, destination1.Y),
                 MathF.Max(destination2.Y, destination3.Y));
+
+            if (_directCpuBitmapRecorder is not null
+                && effectiveBitmap.TryCaptureDirectRgbaPixels(out uint gen, out int w, out int h, out Func<byte[]> readRgba))
+            {
+                object cacheKey = adjustedBitmap is not null ? (object)readRgba : bitmap;
+                _directCpuBitmapRecorder(_context.Commands.Count, cacheKey, gen, w, h, readRgba);
+                _context.Commands.Add(new RenderCommand
+                {
+                    Type = RenderCommandType.DrawTexture,
+                    Texture = null,
+                    Rect = new Rect(left, top, right - left, bottom - top),
+                    SrcRect = source,
+                    Transform = CurrentTransform4x4(),
+                    TextureSamplingMode = GetTextureSamplingMode(),
+                    TextureDestination0 = destination0,
+                    TextureDestination1 = destination1,
+                    TextureDestination2 = destination2,
+                    TextureDestination3 = destination3,
+                    TextureDestinationProjectiveWeights = projectiveWeights,
+                    HasTextureDestinationQuad = true,
+                    RasterOperation = rasterOperation
+                });
+                return;
+            }
+
+            GpuTexture retainedTexture = RetainBitmapTexture(effectiveBitmap);
 
             _context.Commands.Add(new RenderCommand
             {
@@ -5279,7 +5357,6 @@ public partial class Graphics :
 
         using (adjustedBitmap)
         {
-            var retainedTexture = RetainBitmapTexture(adjustedBitmap ?? bitmap);
             var srcRect = sourceRect.Width > 0f && sourceRect.Height > 0f
                 ? new Rect(sourceRect.X, sourceRect.Y, sourceRect.Width, sourceRect.Height)
                 : Rect.Empty;
@@ -5288,6 +5365,33 @@ public partial class Graphics :
                 adjustedBitmap is null
                     ? imageAttributes?.GetGpuColorMatrix(ColorAdjustType.Bitmap)
                     : null);
+
+            if (_directCpuBitmapRecorder is not null)
+            {
+                using Bitmap? cpuMatrixAdjusted = colorMatrix.HasValue && imageAttributes is not null
+                    ? bitmap.CreateImageAttributesAdjusted(imageAttributes, ColorAdjustType.Bitmap)
+                    : null;
+                Bitmap directSource = cpuMatrixAdjusted ?? adjustedBitmap ?? bitmap;
+                if (directSource.TryCaptureDirectRgbaPixels(out uint gen, out int w, out int h, out Func<byte[]> readRgba))
+                {
+                    object cacheKey = (cpuMatrixAdjusted is not null || adjustedBitmap is not null)
+                        ? (object)readRgba
+                        : bitmap;
+                    _directCpuBitmapRecorder(_context.Commands.Count, cacheKey, gen, w, h, readRgba);
+                    _context.Commands.Add(new RenderCommand
+                    {
+                        Type = RenderCommandType.DrawTexture,
+                        Texture = null,
+                        Rect = new Rect(rect.X, rect.Y, rect.Width, rect.Height),
+                        SrcRect = srcRect,
+                        Transform = CurrentTransform4x4(),
+                        TextureSamplingMode = GetTextureSamplingMode()
+                    });
+                    return;
+                }
+            }
+
+            var retainedTexture = RetainBitmapTexture(adjustedBitmap ?? bitmap);
             if (colorMatrix.HasValue)
             {
                 _context.DrawImageWithEffect(

@@ -5,17 +5,27 @@
   <Import Project="$(LibreWinFormsSourceRoot)eng/LibreWinForms.ProGPU.props"
           Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsReferenceMode)' == 'Project' And '$(LibreWinFormsSourceRoot)' != '' And Exists('$(LibreWinFormsSourceRoot)eng/LibreWinForms.ProGPU.props')" />
   <Import Project="$(LibreWinFormsSourceRoot)eng/LibreWinForms.WindowsRuntime.props"
-          Condition="'$(_LibreWinFormsWindowsRuntimePropertiesImported)' != 'true' And '$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsReferenceMode)' == 'Project' And '$(LibreWinFormsSourceRoot)' != '' And Exists('$(LibreWinFormsSourceRoot)eng/LibreWinForms.WindowsRuntime.props')" />
+          Condition="'$(_LibreWinFormsWindowsRuntimePropertiesImported)' != 'true' And '$(LibreWinFormsPlatform)' != 'FerroUI' And '$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsReferenceMode)' == 'Project' And '$(LibreWinFormsSourceRoot)' != '' And Exists('$(LibreWinFormsSourceRoot)eng/LibreWinForms.WindowsRuntime.props')" />
   <Import Project="$(LibreWinFormsSourceRoot)eng/LibreWinForms.XlibRuntime.targets"
-          Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsReferenceMode)' == 'Project' And '$(LibreWinFormsSourceRoot)' != '' And Exists('$(LibreWinFormsSourceRoot)eng/LibreWinForms.XlibRuntime.targets')" />
+          Condition="'$(LibreWinFormsPlatform)' != 'FerroUI' And '$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsReferenceMode)' == 'Project' And '$(LibreWinFormsSourceRoot)' != '' And Exists('$(LibreWinFormsSourceRoot)eng/LibreWinForms.XlibRuntime.targets')" />
   <Import Project="$(LibreWinFormsSourceRoot)eng/LibreWinForms.NativeRuntime.targets"
-          Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsReferenceMode)' == 'Project' And '$(LibreWinFormsSourceRoot)' != '' And Exists('$(LibreWinFormsSourceRoot)eng/LibreWinForms.NativeRuntime.targets')" />
+          Condition="'$(LibreWinFormsPlatform)' != 'FerroUI' And '$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsReferenceMode)' == 'Project' And '$(LibreWinFormsSourceRoot)' != '' And Exists('$(LibreWinFormsSourceRoot)eng/LibreWinForms.NativeRuntime.targets')" />
   <PropertyGroup>
+    <_LibreWinFormsIsAndroid Condition="'$(TargetPlatformIdentifier)' == 'android' Or $(TargetFramework.EndsWith('-android'))">true</_LibreWinFormsIsAndroid>
+    <_LibreWinFormsIsIos Condition="'$(TargetPlatformIdentifier)' == 'ios' Or '$(TargetPlatformIdentifier)' == 'maccatalyst' Or $(TargetFramework.EndsWith('-ios')) Or $(TargetFramework.EndsWith('-maccatalyst'))">true</_LibreWinFormsIsIos>
+    <_LibreWinFormsIsBrowser Condition="'$(TargetPlatformIdentifier)' == 'browser' Or $(TargetFramework.EndsWith('-browser')) Or '$(RuntimeIdentifier)' == 'browser-wasm'">true</_LibreWinFormsIsBrowser>
+    <_LibreWinFormsBaseTargetFramework Condition="$(TargetFramework.StartsWith('net11.0'))">net11.0</_LibreWinFormsBaseTargetFramework>
+    <_LibreWinFormsBaseTargetFramework Condition="'$(_LibreWinFormsBaseTargetFramework)' == ''">net10.0</_LibreWinFormsBaseTargetFramework>
+    <LibreWinFormsRenderingBackend Condition="'$(LibreWinFormsRenderingBackend)' == '' And '$(LibreWinFormsPlatform)' == 'FerroUI' And '$(_LibreWinFormsIsBrowser)' == 'true'">VelloCpu</LibreWinFormsRenderingBackend>
     <LibreWinFormsRenderingBackend Condition="'$(LibreWinFormsRenderingBackend)' == '' And '$(LibreWinFormsPlatform)' == 'FerroUI'">Auto</LibreWinFormsRenderingBackend>
     <LibreWinFormsRenderingBackend Condition="'$(LibreWinFormsRenderingBackend)' == ''">ProGPU</LibreWinFormsRenderingBackend>
+    <LibreWinFormsAutoReferenceFerroUiRuntime Condition="'$(LibreWinFormsAutoReferenceFerroUiRuntime)' == ''">true</LibreWinFormsAutoReferenceFerroUiRuntime>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(LibreWinFormsPlatform)' == 'FerroUI'">
+    <LibreWinFormsWindowBackend Condition="('$(LibreWinFormsWindowBackend)' == '' Or '$(LibreWinFormsWindowBackend)' == 'Auto') And '$(_LibreWinFormsIsAndroid)' == 'true'">Android</LibreWinFormsWindowBackend>
+    <LibreWinFormsWindowBackend Condition="('$(LibreWinFormsWindowBackend)' == '' Or '$(LibreWinFormsWindowBackend)' == 'Auto') And '$(_LibreWinFormsIsIos)' == 'true'">IOS</LibreWinFormsWindowBackend>
+    <LibreWinFormsWindowBackend Condition="('$(LibreWinFormsWindowBackend)' == '' Or '$(LibreWinFormsWindowBackend)' == 'Auto') And '$(_LibreWinFormsIsBrowser)' == 'true'">Browser</LibreWinFormsWindowBackend>
     <LibreWinFormsWindowBackend Condition="'$(LibreWinFormsWindowBackend)' == ''">Auto</LibreWinFormsWindowBackend>
     <LibreWinFormsFerroUiBackendPackageVersion Condition="'$(LibreWinFormsFerroUiBackendPackageVersion)' == '' And '$(LibreWinFormsPackagedFerroUiBackendVersion)' != ''">$(LibreWinFormsPackagedFerroUiBackendVersion)</LibreWinFormsFerroUiBackendPackageVersion>
     <LibreWinFormsFerroUiBackendPackageVersion Condition="'$(LibreWinFormsFerroUiBackendPackageVersion)' == ''">$(LibreWinFormsVersion)</LibreWinFormsFerroUiBackendPackageVersion>
@@ -66,16 +76,16 @@
 
   <ItemGroup Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsReferenceMode)' == 'Project' And '$(LibreWinFormsSourceRoot)' != ''">
     <ProjectReference Include="$(LibreWinFormsSourceRoot)src/System.Windows.Forms/System.Windows.Forms.csproj"
-                      AdditionalProperties="NetCurrent=$(TargetFramework);LibreWinFormsReferenceMode=Project;LibreWinFormsUseProGpuSystemDrawing=$(LibreWinFormsUseProGpuSystemDrawing);MicrosoftNETCoreAppRefPackageVersion="
+                      AdditionalProperties="NetCurrent=$(_LibreWinFormsBaseTargetFramework);LibreWinFormsReferenceMode=Project;LibreWinFormsUseProGpuSystemDrawing=$(LibreWinFormsUseProGpuSystemDrawing);MicrosoftNETCoreAppRefPackageVersion="
                       Condition="'$(LibreWinFormsPlatform)' != 'FerroUI' Or '$(LibreWinFormsUseProGpuSystemDrawing)' != 'false'" />
     <ProjectReference Include="$(LibreWinFormsSourceRoot)src/System.Windows.Forms.Design/src/System.Windows.Forms.Design.csproj"
-                      AdditionalProperties="NetCurrent=$(TargetFramework);LibreWinFormsReferenceMode=Project;LibreWinFormsUseProGpuSystemDrawing=$(LibreWinFormsUseProGpuSystemDrawing);MicrosoftNETCoreAppRefPackageVersion="
+                      AdditionalProperties="NetCurrent=$(_LibreWinFormsBaseTargetFramework);LibreWinFormsReferenceMode=Project;LibreWinFormsUseProGpuSystemDrawing=$(LibreWinFormsUseProGpuSystemDrawing);MicrosoftNETCoreAppRefPackageVersion="
                       Condition="'$(LibreWinFormsPlatform)' != 'FerroUI' Or '$(LibreWinFormsUseProGpuSystemDrawing)' != 'false'" />
     <ProjectReference Include="$(LibreWinFormsSourceRoot)src/LibreWinForms.ProGPU/LibreWinForms.ProGPU.csproj"
-                      AdditionalProperties="NetCurrent=$(TargetFramework);LibreWinFormsReferenceMode=Project;LibreWinFormsUseProGpuSystemDrawing=true;MicrosoftNETCoreAppRefPackageVersion="
+                      AdditionalProperties="NetCurrent=$(_LibreWinFormsBaseTargetFramework);LibreWinFormsReferenceMode=Project;LibreWinFormsUseProGpuSystemDrawing=true;MicrosoftNETCoreAppRefPackageVersion="
                       Condition="'$(LibreWinFormsPlatform)' != 'FerroUI'" />
     <ProjectReference Include="$(LibreWinFormsSourceRoot)src/LibreWinForms.FerroUI/LibreWinForms.FerroUI.csproj"
-                      AdditionalProperties="NetCurrent=$(TargetFramework);LibreWinFormsReferenceMode=Project;LibreWinFormsUseProGpuSystemDrawing=$(LibreWinFormsUseProGpuSystemDrawing);MicrosoftNETCoreAppRefPackageVersion="
+                      AdditionalProperties="NetCurrent=$(_LibreWinFormsBaseTargetFramework);LibreWinFormsReferenceMode=Project;LibreWinFormsUseProGpuSystemDrawing=$(LibreWinFormsUseProGpuSystemDrawing);MicrosoftNETCoreAppRefPackageVersion="
                       Condition="'$(LibreWinFormsPlatform)' == 'FerroUI'" />
   </ItemGroup>
 
@@ -108,7 +118,7 @@
            caller projects and the original analyzer references are independent. -->
       <ProjectReference Update="@(ProjectReference)"
                         Condition="'%(ProjectReference.ReferenceOutputAssembly)' != 'false' And ($([System.String]::Copy('%(ProjectReference.FullPath)').StartsWith('$(_LibreWinFormsCanonicalSourceRoot)')) Or ('$(_LibreWinFormsCanonicalProGpuRoot)' != '' And $([System.String]::Copy('%(ProjectReference.FullPath)').StartsWith('$(_LibreWinFormsCanonicalProGpuRoot)'))))">
-        <AdditionalProperties>%(ProjectReference.AdditionalProperties);NetCurrent=$(TargetFramework);LibreWinFormsReferenceMode=Project;LibreWinFormsUseProGpuSystemDrawing=$(_LibreWinFormsPropagatedProGpuDrawing);MicrosoftNETCoreAppRefPackageVersion=</AdditionalProperties>
+        <AdditionalProperties>%(ProjectReference.AdditionalProperties);NetCurrent=$(_LibreWinFormsBaseTargetFramework);LibreWinFormsReferenceMode=Project;LibreWinFormsUseProGpuSystemDrawing=$(_LibreWinFormsPropagatedProGpuDrawing);MicrosoftNETCoreAppRefPackageVersion=</AdditionalProperties>
       </ProjectReference>
     </ItemGroup>
   </Target>
@@ -130,6 +140,66 @@
     <PackageReference Include="LibreWinForms.FerroUI" VersionOverride="$(LibreWinFormsFerroUiBackendPackageVersion)"
                       Condition="'$(LibreWinFormsPlatform)' == 'FerroUI'" />
   </ItemGroup>
+
+  <!-- Per-RID native FerroUI Host C-ABI runtime package resolution (only downloads the active platform's binary). -->
+  <PropertyGroup Condition="'$(LibreWinFormsPlatform)' == 'FerroUI' And '$(LibreWinFormsReferenceMode)' == 'Package' And '$(LibreWinFormsAutoReferenceFerroUiRuntime)' == 'true'">
+    <_LibreWinFormsFerroRuntimeRid Condition="'$(_LibreWinFormsIsAndroid)' == 'true'">android</_LibreWinFormsFerroRuntimeRid>
+    <_LibreWinFormsFerroRuntimeRid Condition="'$(_LibreWinFormsFerroRuntimeRid)' == '' And '$(_LibreWinFormsIsIos)' == 'true'">ios</_LibreWinFormsFerroRuntimeRid>
+    <_LibreWinFormsFerroRuntimeRid Condition="'$(_LibreWinFormsFerroRuntimeRid)' == '' And '$(_LibreWinFormsIsBrowser)' == 'true'">browser-wasm</_LibreWinFormsFerroRuntimeRid>
+    <_LibreWinFormsFerroRuntimeRid Condition="'$(_LibreWinFormsFerroRuntimeRid)' == '' And '$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</_LibreWinFormsFerroRuntimeRid>
+    <_LibreWinFormsFerroRuntimeRid Condition="'$(_LibreWinFormsFerroRuntimeRid)' == '' And '$(NETCoreSdkPortableRuntimeIdentifier)' != ''">$(NETCoreSdkPortableRuntimeIdentifier)</_LibreWinFormsFerroRuntimeRid>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(LibreWinFormsPlatform)' == 'FerroUI' And '$(LibreWinFormsReferenceMode)' == 'Package' And '$(LibreWinFormsAutoReferenceFerroUiRuntime)' == 'true' And '$(_LibreWinFormsFerroRuntimeRid)' != ''">
+    <PackageReference Include="ProGPU.FerroUI.Runtime.$(_LibreWinFormsFerroRuntimeRid)" Version="$(LibreWinFormsProGpuPackageVersion)"
+                      Condition="'$(ManagePackageVersionsCentrally)' != 'true'" />
+    <PackageReference Include="ProGPU.FerroUI.Runtime.$(_LibreWinFormsFerroRuntimeRid)" VersionOverride="$(LibreWinFormsProGpuPackageVersion)"
+                      Condition="'$(ManagePackageVersionsCentrally)' == 'true'" />
+  </ItemGroup>
+
+  <!-- Local source/dev native staging when LibreWinFormsFerroUiNativeRoot is supplied.
+       Supports both flat (<root>/<rid>/<lib>) and host_capi_package.py layouts.
+       Note: Mono WASM PInvokeTableGenerator derives the module name from the archive stem
+       (Path.GetFileNameWithoutExtension), so prefer ferroui_host_capi.a (without 'lib' prefix)
+       to match [LibraryImport("ferroui_host_capi")]. -->
+  <PropertyGroup Condition="'$(LibreWinFormsPlatform)' == 'FerroUI' And '$(LibreWinFormsFerroUiNativeRoot)' != '' And '$(_LibreWinFormsIsBrowser)' == 'true'">
+    <_LibreWinFormsLocalWasmArchive Condition="Exists('$(LibreWinFormsFerroUiNativeRoot)/browser-wasm/ferroui_host_capi.a')">$(LibreWinFormsFerroUiNativeRoot)/browser-wasm/ferroui_host_capi.a</_LibreWinFormsLocalWasmArchive>
+    <_LibreWinFormsLocalWasmArchive Condition="'$(_LibreWinFormsLocalWasmArchive)' == '' And Exists('$(LibreWinFormsFerroUiNativeRoot)/browser-wasm/buildTransitive/browser-wasm/ferroui_host_capi.a')">$(LibreWinFormsFerroUiNativeRoot)/browser-wasm/buildTransitive/browser-wasm/ferroui_host_capi.a</_LibreWinFormsLocalWasmArchive>
+    <_LibreWinFormsLocalWasmArchive Condition="'$(_LibreWinFormsLocalWasmArchive)' == '' And Exists('$(LibreWinFormsFerroUiNativeRoot)/browser-wasm/libferroui_host_capi.a')">$(LibreWinFormsFerroUiNativeRoot)/browser-wasm/libferroui_host_capi.a</_LibreWinFormsLocalWasmArchive>
+    <_LibreWinFormsLocalWasmArchive Condition="'$(_LibreWinFormsLocalWasmArchive)' == '' And Exists('$(LibreWinFormsFerroUiNativeRoot)/browser-wasm/buildTransitive/browser-wasm/libferroui_host_capi.a')">$(LibreWinFormsFerroUiNativeRoot)/browser-wasm/buildTransitive/browser-wasm/libferroui_host_capi.a</_LibreWinFormsLocalWasmArchive>
+    <_LibreWinFormsLocalWasmArchive Condition="'$(_LibreWinFormsLocalWasmArchive)' == '' And Exists('$(LibreWinFormsFerroUiNativeRoot)/browser-wasm/runtimes/browser-wasm/native/libferroui_host_capi.a')">$(LibreWinFormsFerroUiNativeRoot)/browser-wasm/runtimes/browser-wasm/native/libferroui_host_capi.a</_LibreWinFormsLocalWasmArchive>
+    <ProGpuFerroUiWasmNativeSupplied Condition="'$(_LibreWinFormsLocalWasmArchive)' != ''">true</ProGpuFerroUiWasmNativeSupplied>
+    <WasmBuildNative Condition="'$(_LibreWinFormsLocalWasmArchive)' != '' And '$(WasmBuildNative)' == ''">true</WasmBuildNative>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(_LibreWinFormsLocalWasmArchive)' != ''">
+    <NativeFileReference Include="$(_LibreWinFormsLocalWasmArchive)" />
+    <WasmOptConfigurationFlags Include="--enable-nontrapping-float-to-int" />
+    <WasmOptConfigurationFlags Include="--enable-sign-ext" />
+    <WasmOptConfigurationFlags Include="--enable-multivalue" />
+    <WasmOptConfigurationFlags Include="--enable-mutable-globals" />
+    <WasmOptConfigurationFlags Include="--enable-reference-types" />
+  </ItemGroup>
+  <Target Name="_LibreWinFormsStageLocalFerroUiAndroidNative"
+          BeforeTargets="_CategorizeAndroidLibraries;PrepareForBuild;_CheckProjectItems;_BuildLibraryImportsCache"
+          Condition="'$(LibreWinFormsPlatform)' == 'FerroUI' And '$(_LibreWinFormsIsAndroid)' == 'true' And '$(LibreWinFormsFerroUiNativeRoot)' != ''">
+    <PropertyGroup>
+      <_LibreWinFormsLocalAndroidArm64 Condition="Exists('$(LibreWinFormsFerroUiNativeRoot)/android-arm64/libferroui_host_capi.so')">$(LibreWinFormsFerroUiNativeRoot)/android-arm64/libferroui_host_capi.so</_LibreWinFormsLocalAndroidArm64>
+      <_LibreWinFormsLocalAndroidArm64 Condition="'$(_LibreWinFormsLocalAndroidArm64)' == '' And Exists('$(LibreWinFormsFerroUiNativeRoot)/android-arm64/lib/arm64-v8a/libferroui_host_capi.so')">$(LibreWinFormsFerroUiNativeRoot)/android-arm64/lib/arm64-v8a/libferroui_host_capi.so</_LibreWinFormsLocalAndroidArm64>
+      <_LibreWinFormsLocalAndroidArm64 Condition="'$(_LibreWinFormsLocalAndroidArm64)' == '' And Exists('$(LibreWinFormsFerroUiNativeRoot)/android-arm64/runtimes/android-arm64/native/libferroui_host_capi.so')">$(LibreWinFormsFerroUiNativeRoot)/android-arm64/runtimes/android-arm64/native/libferroui_host_capi.so</_LibreWinFormsLocalAndroidArm64>
+      <_LibreWinFormsLocalAndroidX64 Condition="Exists('$(LibreWinFormsFerroUiNativeRoot)/android-x64/libferroui_host_capi.so')">$(LibreWinFormsFerroUiNativeRoot)/android-x64/libferroui_host_capi.so</_LibreWinFormsLocalAndroidX64>
+      <_LibreWinFormsLocalAndroidX64 Condition="'$(_LibreWinFormsLocalAndroidX64)' == '' And Exists('$(LibreWinFormsFerroUiNativeRoot)/android-x64/lib/x86_64/libferroui_host_capi.so')">$(LibreWinFormsFerroUiNativeRoot)/android-x64/lib/x86_64/libferroui_host_capi.so</_LibreWinFormsLocalAndroidX64>
+      <_LibreWinFormsLocalAndroidX64 Condition="'$(_LibreWinFormsLocalAndroidX64)' == '' And Exists('$(LibreWinFormsFerroUiNativeRoot)/android-x64/runtimes/android-x64/native/libferroui_host_capi.so')">$(LibreWinFormsFerroUiNativeRoot)/android-x64/runtimes/android-x64/native/libferroui_host_capi.so</_LibreWinFormsLocalAndroidX64>
+    </PropertyGroup>
+    <ItemGroup>
+      <AndroidNativeLibrary Include="$(_LibreWinFormsLocalAndroidArm64)"
+                            Condition="'$(_LibreWinFormsLocalAndroidArm64)' != ''">
+        <Abi>arm64-v8a</Abi>
+      </AndroidNativeLibrary>
+      <AndroidNativeLibrary Include="$(_LibreWinFormsLocalAndroidX64)"
+                            Condition="'$(_LibreWinFormsLocalAndroidX64)' != ''">
+        <Abi>x86_64</Abi>
+      </AndroidNativeLibrary>
+    </ItemGroup>
+  </Target>
 
   <ItemGroup Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsUseSystemWindowsForms)' == 'true' And ('$(Language)' == 'C#' Or '$(Language)' == '')">
     <Using Include="System.Drawing" />
@@ -274,6 +344,23 @@
       <Compile Include="$(_LibreWinFormsApplicationConfigurationFile)" AutoGen="true" DesignTime="true" Visible="false" />
     </ItemGroup>
   </Target>
+
+  <!-- Prevent .NET Android implicit global usings from colliding with unmodified WinForms source files. -->
+  <ItemGroup Condition="'$(_LibreWinFormsIsAndroid)' == 'true' And '$(LibreWinFormsUseSystemWindowsForms)' == 'true'">
+    <Using Remove="Android.App" />
+    <Using Remove="Android.Content" />
+    <Using Remove="Android.Graphics" />
+    <Using Remove="Android.OS" />
+    <Using Remove="Android.Views" />
+    <Using Remove="Android.Widget" />
+  </ItemGroup>
+
+  <!-- Root BCL reflection assemblies required by WinForms TypeConverters & resources under ILLink partial trimming. -->
+  <ItemGroup Condition="'$(_LibreWinFormsIsMobileOrBrowser)' == 'true' And '$(LibreWinFormsUseSystemWindowsForms)' == 'true'">
+    <TrimmerRootAssembly Include="System.ComponentModel.TypeConverter" RootMode="All" />
+    <TrimmerRootAssembly Include="System.ObjectModel" RootMode="All" />
+    <TrimmerRootAssembly Include="System.Collections.Specialized" RootMode="All" />
+  </ItemGroup>
 
   <Import Project="$(MSBuildThisFileDirectory)LibreWinForms.Sdk.Languages.targets" />
 </Project>

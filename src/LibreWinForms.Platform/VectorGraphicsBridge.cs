@@ -299,8 +299,16 @@ public static class LibreVectorGraphicsBridge
 #if LIBREWINFORMS_PROGPU_SYSTEM_DRAWING
 internal sealed class ProGpuVectorRecordingSession : ILibreVectorRecordingSession
 {
+    private readonly record struct DirectCpuBitmapDraw(
+        object CacheKey,
+        uint Generation,
+        int Width,
+        int Height,
+        Func<byte[]> ReadRgbaPixels);
+
     private readonly DrawingContext _context = new();
     private Graphics? _graphics;
+    private Dictionary<int, DirectCpuBitmapDraw>? _directCpuBitmaps;
     private readonly List<LibreVectorPathVerb> _verbsScratch = new(64);
     private readonly List<float> _coordsScratch = new(128);
     private readonly List<LibreVectorGradientStop> _stopsScratch = new(8);
@@ -330,11 +338,25 @@ internal sealed class ProGpuVectorRecordingSession : ILibreVectorRecordingSessio
                     new RectangleF(0f, 0f, _width, _height),
                     Matrix4x4.Identity,
                     _dpiX,
-                    _dpiY);
+                    _dpiY,
+                    RecordDirectCpuBitmap);
             }
 
             return _graphics;
         }
+    }
+
+    private void RecordDirectCpuBitmap(
+        int commandIndex,
+        object cacheKey,
+        uint generation,
+        int width,
+        int height,
+        Func<byte[]> readRgbaPixels)
+    {
+        (_directCpuBitmaps ??= []).Add(
+            commandIndex,
+            new DirectCpuBitmapDraw(cacheKey, generation, width, height, readRgbaPixels));
     }
 
     public void Reset(int width, int height, float dpiX = 96f, float dpiY = 96f)
@@ -343,6 +365,7 @@ internal sealed class ProGpuVectorRecordingSession : ILibreVectorRecordingSessio
         _graphics?.Dispose();
         _graphics = null;
         _context.Clear();
+        _directCpuBitmaps?.Clear();
         _width = Math.Max(1, width);
         _height = Math.Max(1, height);
         _dpiX = float.IsFinite(dpiX) && dpiX > 0f ? dpiX : 96f;
@@ -424,7 +447,7 @@ internal sealed class ProGpuVectorRecordingSession : ILibreVectorRecordingSessio
                         break;
 
                     case RenderCommandType.DrawTexture:
-                        EmitTextureCommand(sink, in cmd);
+                        EmitTextureCommand(sink, i, in cmd);
                         break;
 
                     case RenderCommandType.PushClip:
@@ -1373,8 +1396,57 @@ internal sealed class ProGpuVectorRecordingSession : ILibreVectorRecordingSessio
         }
     }
 
-    private static void EmitTextureCommand(ILibreVectorDrawSink sink, in RenderCommand cmd)
+    private void EmitTextureCommand(ILibreVectorDrawSink sink, int commandIndex, in RenderCommand cmd)
     {
+        if (cmd.Texture is null
+            && _directCpuBitmaps is not null
+            && _directCpuBitmaps.TryGetValue(commandIndex, out DirectCpuBitmapDraw cpu))
+        {
+            if (cpu.Width <= 0 || cpu.Height <= 0)
+            {
+                return;
+            }
+
+            float cSrcX = cmd.SrcRect.Width > 0f ? cmd.SrcRect.X : 0f;
+            float cSrcY = cmd.SrcRect.Height > 0f ? cmd.SrcRect.Y : 0f;
+            float cSrcW = cmd.SrcRect.Width > 0f ? cmd.SrcRect.Width : cpu.Width;
+            float cSrcH = cmd.SrcRect.Height > 0f ? cmd.SrcRect.Height : cpu.Height;
+            float cDstX = cmd.Rect.X;
+            float cDstY = cmd.Rect.Y;
+            float cDstW = cmd.Rect.Width > 0f ? cmd.Rect.Width : cSrcW;
+            float cDstH = cmd.Rect.Height > 0f ? cmd.Rect.Height : cSrcH;
+            float cOpacity = cmd.HasTextureOpacity ? Math.Clamp(cmd.TextureOpacity, 0f, 1f) : 1f;
+
+            bool pushedCpuTransform = PushIfNonIdentityTransform(sink, in cmd.Transform);
+            try
+            {
+                sink.DrawTexture(
+                    cpu.CacheKey,
+                    cpu.Generation,
+                    cpu.Width,
+                    cpu.Height,
+                    cpu.ReadRgbaPixels,
+                    cSrcX,
+                    cSrcY,
+                    cSrcW,
+                    cSrcH,
+                    cDstX,
+                    cDstY,
+                    cDstW,
+                    cDstH,
+                    cOpacity);
+            }
+            finally
+            {
+                if (pushedCpuTransform)
+                {
+                    sink.Pop(1u);
+                }
+            }
+
+            return;
+        }
+
         GpuTexture? tex = cmd.Texture;
         if (tex is null || tex.IsDisposed || tex.Width == 0 || tex.Height == 0)
         {

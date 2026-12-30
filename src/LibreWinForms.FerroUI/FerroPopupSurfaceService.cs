@@ -17,17 +17,21 @@ public sealed class FerroPopupSurfaceService : ILibrePopupSurfaceService, IDispo
     private readonly ILibreDispatcher _dispatcher;
     private readonly ILibreWindowService _windows;
     private readonly ILibreAdornerService _adorners;
+    private readonly bool _singleViewMode;
     private readonly Dictionary<PopupKey, Session> _sessions = [];
+    private readonly HashSet<PopupKey> _inlinePopups = [];
     private bool _disposed;
 
     public FerroPopupSurfaceService(
         ILibreDispatcher dispatcher,
         ILibreWindowService windows,
-        ILibreAdornerService adorners)
+        ILibreAdornerService adorners,
+        bool singleViewMode = false)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _windows = windows ?? throw new ArgumentNullException(nameof(windows));
         _adorners = adorners ?? throw new ArgumentNullException(nameof(adorners));
+        _singleViewMode = singleViewMode;
     }
 
     public Graphics CreateGraphics(in LibrePopupSurfaceRequest request)
@@ -35,6 +39,16 @@ public sealed class FerroPopupSurfaceService : ILibrePopupSurfaceService, IDispo
         VerifyAccess();
         Validate(in request);
         PopupKey key = new(request.Owner, request.Popup);
+
+        // Single-view hosts (Android, iOS, Browser) render popups into the owner window's Band-4 adorner overlay.
+        if (_singleViewMode)
+        {
+            _inlinePopups.Add(key);
+            LibreAdornerId adornerId = ToInlineAdornerId(request.Popup);
+            LibreRectangle localBounds = request.ScreenBounds;
+            return _adorners.CreateGraphics(request.Owner, adornerId, localBounds, localBounds);
+        }
+
         if (_sessions.TryGetValue(key, out Session? session) && !session.CanUpdate(in request))
         {
             Remove(key, session);
@@ -83,11 +97,20 @@ public sealed class FerroPopupSurfaceService : ILibrePopupSurfaceService, IDispo
         }
 
         PopupKey key = new(owner, popup);
+        if (_singleViewMode && _inlinePopups.Remove(key))
+        {
+            _adorners.Remove(owner, ToInlineAdornerId(popup));
+            return;
+        }
+
         if (_sessions.Remove(key, out Session? session))
         {
             session.Dispose();
         }
     }
+
+    private static LibreAdornerId ToInlineAdornerId(LibrePopupId popup)
+        => new(unchecked(0x4000_0000 + (int)(popup.GetHashCode() & 0x3FFF_FFFF)));
 
     public void Dispose()
     {

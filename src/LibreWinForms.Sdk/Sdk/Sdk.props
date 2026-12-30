@@ -33,6 +33,6 @@
     <CopyLocalLockFileAssemblies Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(CopyLocalLockFileAssemblies)' == ''">true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
 
-  <Import Sdk="Microsoft.NET.Sdk" Project="Sdk.props" />
+  <Import Sdk="Microsoft.NET.Sdk" Project="Sdk.props" Condition="'$(UsingMicrosoftNETSdk)' != 'true'" />
   <Import Project="$(MSBuildThisFileDirectory)..\targets\LibreWinForms.Sdk.props" />
 </Project>

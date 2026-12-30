@@ -6,6 +6,19 @@ using LibreWinForms.Platform;
 
 namespace LibreWinForms.FerroUI;
 
+/// <summary>Selects how <see cref="FerroDispatcher"/> drives the event loop.</summary>
+public enum FerroHostLoopMode
+{
+    /// <summary>Blocking on desktop; automatically <see cref="ExternalPumped"/> on Browser WASM.</summary>
+    Auto = 0,
+
+    /// <summary>Desktop blocking message loop driven by <c>Application.Run</c>.</summary>
+    Blocking = 1,
+
+    /// <summary>Non-blocking externally-driven loop pumped by Choreographer, CADisplayLink, or requestAnimationFrame.</summary>
+    ExternalPumped = 2,
+}
+
 /// <summary>Configuration options for creating and registering the standalone FerroUI platform backend.</summary>
 public sealed record FerroPlatformOptions
 {
@@ -18,7 +31,25 @@ public sealed record FerroPlatformOptions
 
     public FerroHostRenderBackend RenderBackend { get; init; } = FerroHostRenderBackend.Auto;
 
+    public FerroHostLoopMode LoopMode { get; init; } = FerroHostLoopMode.Auto;
+
+    /// <summary>
+    /// When <see langword="true"/> (or <see langword="null"/> on Android/iOS/Browser), popups render
+    /// inside the owner window's Band-4 adorner overlay instead of spawning secondary OS top-level windows.
+    /// </summary>
+    public bool? SingleViewPopups { get; init; }
+
     public FerroHostCompositorFlags CompositorFlags { get; init; } = FerroHostCompositorFlags.None;
+
+    internal bool ResolveExternalPumped() => LoopMode switch
+    {
+        FerroHostLoopMode.ExternalPumped => true,
+        FerroHostLoopMode.Blocking => false,
+        _ => OperatingSystem.IsBrowser() || OperatingSystem.IsAndroid() || OperatingSystem.IsIOS(),
+    };
+
+    internal bool ResolveSingleViewPopups()
+        => SingleViewPopups ?? (OperatingSystem.IsBrowser() || OperatingSystem.IsAndroid() || OperatingSystem.IsIOS());
 
     public uint MaxDirtyRects { get; init; }
 

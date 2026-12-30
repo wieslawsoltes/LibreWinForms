@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup>
+    <_LibreWinFormsUseWebAssemblySdkTargets>true</_LibreWinFormsUseWebAssemblySdkTargets>
+  </PropertyGroup>
+  <Import Project="$(MSBuildThisFileDirectory)..\..\LibreWinForms.Sdk\Sdk\Sdk.targets"
+          Condition="Exists('$(MSBuildThisFileDirectory)..\..\LibreWinForms.Sdk\Sdk\Sdk.targets')" />
+  <Import Sdk="LibreWinForms.Sdk" Project="Sdk.targets"
+          Condition="!Exists('$(MSBuildThisFileDirectory)..\..\LibreWinForms.Sdk\Sdk\Sdk.targets')" />
+</Project>

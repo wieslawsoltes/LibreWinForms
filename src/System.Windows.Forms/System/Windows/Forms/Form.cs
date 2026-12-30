@@ -6933,7 +6933,7 @@ public partial class Form : ContainerControl
     private unsafe void UpdateWindowIcon(bool redrawFrame, int dpi = 0)
     {
 #if LIBREWINFORMS_PORTABLE
-        if (!IsHandleCreated)
+        if (!IsHandleCreated || OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() || OperatingSystem.IsBrowser())
         {
             return;
         }

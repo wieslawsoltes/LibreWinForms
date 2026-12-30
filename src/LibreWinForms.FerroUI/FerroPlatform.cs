@@ -14,6 +14,12 @@ namespace LibreWinForms.FerroUI;
 /// </summary>
 public static class FerroPlatform
 {
+    public static FerroHostRuntime? CurrentRuntime { get; private set; }
+    public static FerroDispatcher? CurrentDispatcher { get; private set; }
+    public static FerroWindowService? CurrentWindowService { get; private set; }
+    public static FerroMonitorService? CurrentMonitorService { get; private set; }
+    public static FerroNativePlatformServices? CurrentNativeServices { get; private set; }
+
     public static LibrePlatformServices CreateServices(FerroPlatformOptions? options = null)
     {
         FerroPlatformOptions resolved = FerroPlatformOptions.FromEnvironment(options);
@@ -26,11 +32,18 @@ public static class FerroPlatform
             FerroMonitorService monitors = new(runtime);
             FerroWindowService windows = new(dispatcher, handles, runtime);
             FerroPaintService painting = new(dispatcher, handles, windows);
-            FerroPopupSurfaceService popups = new(dispatcher, windows, painting);
+            FerroPopupSurfaceService popups = new(dispatcher, windows, painting, singleViewMode: resolved.ResolveSingleViewPopups());
             FerroDrawingBackend drawingBackend = new(runtime, ownsRuntime: false);
             FerroTextRendererService textRenderer = new(drawingBackend);
             FerroFontCatalog fontCatalog = new();
             FerroClipboardService clipboard = new(dispatcher, runtime);
+            FerroNativePlatformServices nativeServices = new(runtime, dispatcher, windows);
+
+            CurrentRuntime = runtime;
+            CurrentDispatcher = dispatcher;
+            CurrentWindowService = windows;
+            CurrentMonitorService = monitors;
+            CurrentNativeServices = nativeServices;
 
             LibreDrawingBackendRegistry.RegisterInstance(drawingBackend, setAsDefault: true);
 
