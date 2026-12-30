@@ -42,6 +42,32 @@ public partial class CanonicalLifecycleTests
         platform.LastActivatedWindow.IsNull.Should().BeTrue();
     }
 
+    [Fact]
+    public void HoverShowsTheToolTipOfAToolStripItem()
+    {
+        HeadlessPlatform platform = UseHeadlessPlatform(autoCloseWindows: false);
+        using Form owner = new() { ShowIcon = false, ClientSize = new Size(300, 200) };
+        using ToolStrip strip = new();
+        ToolStripButton button = new("Save") { ToolTipText = "Save the file" };
+        strip.Items.Add(button);
+        owner.Controls.Add(strip);
+        owner.Show();
+        platform.SendFormInput(owner, LibreInputEventKind.FocusGained);
+        ToolTip tip = (ToolTip)typeof(ToolStrip).GetProperty("ToolTip",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(strip)!;
+        Control? shownFor = null;
+        tip.Popup += (_, e) => shownFor = e.AssociatedControl;
+
+        Move(new Point(290, 190));
+        Move(new Point(strip.Left + button.Bounds.Left + (button.Width / 2), strip.Top + button.Bounds.Top + (button.Height / 2)));
+        platform.FireTimers();
+
+        shownFor.Should().BeSameAs(strip);
+
+        void Move(Point point) => platform.SendControlInput(owner, new LibreInputEvent(LibreInputEventKind.PointerMove, 0,
+            LibreInputModifiers.None, LibreKey.Unknown, null, new(point.X, point.Y), default, LibrePointerButton.None));
+    }
+
     private static void HoverMenuItem(HeadlessPlatform platform, ToolStrip menu, ToolStripItem item)
     {
         LibrePoint point = new(item.Bounds.Left + item.Width / 2, item.Bounds.Top + item.Height / 2);

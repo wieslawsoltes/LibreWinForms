@@ -20,7 +20,7 @@ internal static class PortableCursorDecoder
     private const int MaximumDecodedPixels = 256 * 256;
     private static ReadOnlySpan<byte> PngSignature => [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
-    internal static Bitmap Decode(ReadOnlySpan<byte> container)
+    internal static Bitmap Decode(ReadOnlySpan<byte> container, out Point hotSpot)
     {
         if (container.Length > MaximumCursorFileBytes)
         {
@@ -91,7 +91,7 @@ internal static class PortableCursorDecoder
                 continue;
             }
 
-            CursorEntry candidate = new(width, height, payloadOffset, payloadLength, kind, index);
+            CursorEntry candidate = new(width, height, new Point(hotSpotX, hotSpotY), payloadOffset, payloadLength, kind, index);
             if (selected is null || IsPreferred(candidate, selected.Value))
             {
                 selected = candidate;
@@ -103,6 +103,7 @@ internal static class PortableCursorDecoder
             throw new NotSupportedException("Cursor contains no supported PNG or uncompressed 32-bpp DIB image payload.");
         }
 
+        hotSpot = selected.Value.HotSpot;
         return selected.Value.Kind switch
         {
             CursorPayloadKind.Png => DecodePng(container, selected.Value),
@@ -325,6 +326,7 @@ internal static class PortableCursorDecoder
     private readonly record struct CursorEntry(
         int Width,
         int Height,
+        Point HotSpot,
         int PayloadOffset,
         int PayloadLength,
         CursorPayloadKind Kind,
