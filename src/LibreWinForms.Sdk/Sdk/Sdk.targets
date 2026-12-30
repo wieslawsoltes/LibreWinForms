@@ -8,6 +8,9 @@
     <LibreWinFormsPlatform Condition="'$(_LibreWinFormsIsMobileOrBrowser)' == 'true' And ('$(LibreWinFormsPlatform)' == '' Or '$(LibreWinFormsPlatform)' == 'SilkNet')">FerroUI</LibreWinFormsPlatform>
     <LibreWinFormsPlatform Condition="'$(LibreWinFormsPlatform)' == ''">SilkNet</LibreWinFormsPlatform>
     <OutputType Condition="'$(_LibreWinFormsIsMobileOrBrowser)' == 'true' And '$(OutputType)' == 'WinExe'">Exe</OutputType>
+    <_SuppressWinFormsTrimError Condition="'$(_LibreWinFormsIsMobileOrBrowser)' == 'true'">true</_SuppressWinFormsTrimError>
+    <TrimMode Condition="'$(_LibreWinFormsIsMobileOrBrowser)' == 'true' And '$(TrimMode)' == ''">partial</TrimMode>
+    <JsonSerializerIsReflectionEnabledByDefault Condition="'$(_LibreWinFormsIsBrowser)' == 'true' And '$(JsonSerializerIsReflectionEnabledByDefault)' == ''">true</JsonSerializerIsReflectionEnabledByDefault>
     <LibreWinFormsUseSystemWindowsForms Condition="'$(LibreWinFormsUseSystemWindowsForms)' == '' And ('$(UseWindowsForms)' == 'true' Or ('$(UseWindowsForms)' == '' And '$(LibreWinFormsRequestedUseWindowsForms)' == 'true'))">true</LibreWinFormsUseSystemWindowsForms>
     <!-- The one-line application SDK owns portable Forms initialization by
          default for C#, Visual Basic, and F#. Libraries and explicit caller opt-outs retain their old policy. -->
@@ -25,6 +28,7 @@
     <RestoreUseStaticGraphEvaluation Condition="'$(LibreWinFormsUsePortableFrameworkReferences)' == 'true' And '$(LibreWinFormsReferenceMode)' == 'Project' And '$(RestoreUseStaticGraphEvaluation)' == ''">true</RestoreUseStaticGraphEvaluation>
   </PropertyGroup>
 
-  <Import Sdk="Microsoft.NET.Sdk" Project="Sdk.targets" Condition="'$(_LibreWinFormsSkipMicrosoftNetSdkTargets)' != 'true'" />
+  <Import Sdk="Microsoft.NET.Sdk.WebAssembly" Project="Sdk.targets" Condition="'$(_LibreWinFormsUseWebAssemblySdkTargets)' == 'true'" />
+  <Import Sdk="Microsoft.NET.Sdk" Project="Sdk.targets" Condition="'$(_LibreWinFormsSkipMicrosoftNetSdkTargets)' != 'true' And '$(_LibreWinFormsUseWebAssemblySdkTargets)' != 'true'" />
   <Import Project="$(MSBuildThisFileDirectory)..\targets\LibreWinForms.Sdk.targets" />
 </Project>

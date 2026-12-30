@@ -12,29 +12,42 @@ namespace LibreWinForms.FerroUI;
 public sealed class FerroMonitorService : ILibreMonitorService
 {
     private readonly Func<FerroHostScreenInfo[]> _enumerateScreens;
+    private readonly bool _allowEmptyFallback;
     private int _fallbackWidth = 1280;
     private int _fallbackHeight = 720;
     private double _fallbackScale = 1d;
 
     public FerroMonitorService(FerroHostRuntime runtime)
-        : this(() =>
-        {
-            ArgumentNullException.ThrowIfNull(runtime);
-            try
+        : this(
+            () =>
             {
-                return runtime.EventLoop.EnumerateScreens();
-            }
-            catch (FerroHostException)
-            {
-                return [];
-            }
-        })
+                ArgumentNullException.ThrowIfNull(runtime);
+                try
+                {
+                    return runtime.EventLoop.EnumerateScreens();
+                }
+                catch (FerroHostException)
+                {
+                    return [];
+                }
+            },
+            allowEmptyFallback: runtime?.Options.WindowBackend == FerroHostWindowBackend.Headless
+                || OperatingSystem.IsBrowser()
+                || OperatingSystem.IsAndroid()
+                || OperatingSystem.IsIOS()
+                || OperatingSystem.IsLinux())
     {
     }
 
     public FerroMonitorService(Func<FerroHostScreenInfo[]> enumerateScreens)
+        : this(enumerateScreens, allowEmptyFallback: false)
+    {
+    }
+
+    private FerroMonitorService(Func<FerroHostScreenInfo[]> enumerateScreens, bool allowEmptyFallback)
     {
         _enumerateScreens = enumerateScreens ?? throw new ArgumentNullException(nameof(enumerateScreens));
+        _allowEmptyFallback = allowEmptyFallback;
     }
 
     /// <summary>Updates the virtual primary display dimensions used on mobile/browser single-view hosts.</summary>
@@ -61,7 +74,7 @@ public sealed class FerroMonitorService : ILibreMonitorService
         FerroHostScreenInfo[] screens = _enumerateScreens();
         if (screens.Length == 0)
         {
-            if (OperatingSystem.IsBrowser() || OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+            if (_allowEmptyFallback || OperatingSystem.IsBrowser() || OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
             {
                 LibreRectangle fallbackBounds = new(0, 0, _fallbackWidth, _fallbackHeight);
                 return

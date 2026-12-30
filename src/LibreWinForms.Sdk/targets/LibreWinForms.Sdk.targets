@@ -157,9 +157,14 @@
   </ItemGroup>
 
   <!-- Local source/dev native staging when LibreWinFormsFerroUiNativeRoot is supplied.
-       Supports both flat (<root>/<rid>/<lib>) and host_capi_package.py layouts. -->
+       Supports both flat (<root>/<rid>/<lib>) and host_capi_package.py layouts.
+       Note: Mono WASM PInvokeTableGenerator derives the module name from the archive stem
+       (Path.GetFileNameWithoutExtension), so prefer ferroui_host_capi.a (without 'lib' prefix)
+       to match [LibraryImport("ferroui_host_capi")]. -->
   <PropertyGroup Condition="'$(LibreWinFormsPlatform)' == 'FerroUI' And '$(LibreWinFormsFerroUiNativeRoot)' != '' And '$(_LibreWinFormsIsBrowser)' == 'true'">
-    <_LibreWinFormsLocalWasmArchive Condition="Exists('$(LibreWinFormsFerroUiNativeRoot)/browser-wasm/libferroui_host_capi.a')">$(LibreWinFormsFerroUiNativeRoot)/browser-wasm/libferroui_host_capi.a</_LibreWinFormsLocalWasmArchive>
+    <_LibreWinFormsLocalWasmArchive Condition="Exists('$(LibreWinFormsFerroUiNativeRoot)/browser-wasm/ferroui_host_capi.a')">$(LibreWinFormsFerroUiNativeRoot)/browser-wasm/ferroui_host_capi.a</_LibreWinFormsLocalWasmArchive>
+    <_LibreWinFormsLocalWasmArchive Condition="'$(_LibreWinFormsLocalWasmArchive)' == '' And Exists('$(LibreWinFormsFerroUiNativeRoot)/browser-wasm/buildTransitive/browser-wasm/ferroui_host_capi.a')">$(LibreWinFormsFerroUiNativeRoot)/browser-wasm/buildTransitive/browser-wasm/ferroui_host_capi.a</_LibreWinFormsLocalWasmArchive>
+    <_LibreWinFormsLocalWasmArchive Condition="'$(_LibreWinFormsLocalWasmArchive)' == '' And Exists('$(LibreWinFormsFerroUiNativeRoot)/browser-wasm/libferroui_host_capi.a')">$(LibreWinFormsFerroUiNativeRoot)/browser-wasm/libferroui_host_capi.a</_LibreWinFormsLocalWasmArchive>
     <_LibreWinFormsLocalWasmArchive Condition="'$(_LibreWinFormsLocalWasmArchive)' == '' And Exists('$(LibreWinFormsFerroUiNativeRoot)/browser-wasm/buildTransitive/browser-wasm/libferroui_host_capi.a')">$(LibreWinFormsFerroUiNativeRoot)/browser-wasm/buildTransitive/browser-wasm/libferroui_host_capi.a</_LibreWinFormsLocalWasmArchive>
     <_LibreWinFormsLocalWasmArchive Condition="'$(_LibreWinFormsLocalWasmArchive)' == '' And Exists('$(LibreWinFormsFerroUiNativeRoot)/browser-wasm/runtimes/browser-wasm/native/libferroui_host_capi.a')">$(LibreWinFormsFerroUiNativeRoot)/browser-wasm/runtimes/browser-wasm/native/libferroui_host_capi.a</_LibreWinFormsLocalWasmArchive>
     <ProGpuFerroUiWasmNativeSupplied Condition="'$(_LibreWinFormsLocalWasmArchive)' != ''">true</ProGpuFerroUiWasmNativeSupplied>
@@ -167,7 +172,11 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(_LibreWinFormsLocalWasmArchive)' != ''">
     <NativeFileReference Include="$(_LibreWinFormsLocalWasmArchive)" />
-    <DirectPInvoke Include="ferroui_host_capi" />
+    <WasmOptConfigurationFlags Include="--enable-nontrapping-float-to-int" />
+    <WasmOptConfigurationFlags Include="--enable-sign-ext" />
+    <WasmOptConfigurationFlags Include="--enable-multivalue" />
+    <WasmOptConfigurationFlags Include="--enable-mutable-globals" />
+    <WasmOptConfigurationFlags Include="--enable-reference-types" />
   </ItemGroup>
   <Target Name="_LibreWinFormsStageLocalFerroUiAndroidNative"
           BeforeTargets="_CategorizeAndroidLibraries;PrepareForBuild;_CheckProjectItems;_BuildLibraryImportsCache"
@@ -335,6 +344,23 @@
       <Compile Include="$(_LibreWinFormsApplicationConfigurationFile)" AutoGen="true" DesignTime="true" Visible="false" />
     </ItemGroup>
   </Target>
+
+  <!-- Prevent .NET Android implicit global usings from colliding with unmodified WinForms source files. -->
+  <ItemGroup Condition="'$(_LibreWinFormsIsAndroid)' == 'true' And '$(LibreWinFormsUseSystemWindowsForms)' == 'true'">
+    <Using Remove="Android.App" />
+    <Using Remove="Android.Content" />
+    <Using Remove="Android.Graphics" />
+    <Using Remove="Android.OS" />
+    <Using Remove="Android.Views" />
+    <Using Remove="Android.Widget" />
+  </ItemGroup>
+
+  <!-- Root BCL reflection assemblies required by WinForms TypeConverters & resources under ILLink partial trimming. -->
+  <ItemGroup Condition="'$(_LibreWinFormsIsMobileOrBrowser)' == 'true' And '$(LibreWinFormsUseSystemWindowsForms)' == 'true'">
+    <TrimmerRootAssembly Include="System.ComponentModel.TypeConverter" RootMode="All" />
+    <TrimmerRootAssembly Include="System.ObjectModel" RootMode="All" />
+    <TrimmerRootAssembly Include="System.Collections.Specialized" RootMode="All" />
+  </ItemGroup>
 
   <Import Project="$(MSBuildThisFileDirectory)LibreWinForms.Sdk.Languages.targets" />
 </Project>

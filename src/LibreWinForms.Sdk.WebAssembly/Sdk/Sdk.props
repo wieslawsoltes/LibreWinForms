@@ -7,6 +7,9 @@
     <LibreWinFormsWindowBackend Condition="'$(LibreWinFormsWindowBackend)' == ''">Browser</LibreWinFormsWindowBackend>
     <LibreWinFormsRenderingBackend Condition="'$(LibreWinFormsRenderingBackend)' == ''">VelloCpu</LibreWinFormsRenderingBackend>
     <WasmBuildNative Condition="'$(WasmBuildNative)' == ''">true</WasmBuildNative>
+    <!-- Match Rust stable wasm32-unknown-emscripten std (-fexceptions) while keeping WASM SIMD128 enabled -->
+    <WasmEnableExceptionHandling Condition="'$(WasmEnableExceptionHandling)' == ''">false</WasmEnableExceptionHandling>
+    <WasmEnableSIMD Condition="'$(WasmEnableSIMD)' == ''">true</WasmEnableSIMD>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <_LibreWinFormsSkipMicrosoftNetSdkTargets>true</_LibreWinFormsSkipMicrosoftNetSdkTargets>
   </PropertyGroup>

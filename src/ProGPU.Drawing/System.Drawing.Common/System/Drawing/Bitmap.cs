@@ -51,6 +51,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
     private int _height;
     private PixelFormat _pixelFormat = PixelFormat.Format32bppArgb;
     private byte[]? _cpuPixels;
+    private uint _cpuGeneration = 1u;
     private GpuTextureAlphaMode _cpuAlphaMode = GpuTextureAlphaMode.Premultiplied;
     private bool _isDisposed;
     private bool _hasDefinedPixels = true;
@@ -144,18 +145,53 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
 
         if (original is Bitmap bitmap)
         {
+            if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() || OperatingSystem.IsBrowser())
+            {
+                ResizeSoftwareBilinear(bitmap, this);
+                return;
+            }
+
             // Record a native texture draw and let the ProGPU compositor scale
             // into this bitmap's render target. This keeps toolbox/icon resizing
             // on the GPU and, unlike the former top-left byte copy, handles row
             // pitch and arbitrary source/destination sizes correctly.
-            using (Graphics graphics = Graphics.FromImage(this))
+            try
             {
-                graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-                graphics.DrawImage(
-                    bitmap,
-                    new Rectangle(0, 0, width, height),
-                    new Rectangle(0, 0, bitmap.Width, bitmap.Height),
-                    GraphicsUnit.Pixel);
+                using (Graphics graphics = Graphics.FromImage(this))
+                {
+                    graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                    graphics.DrawImage(
+                        bitmap,
+                        new Rectangle(0, 0, width, height),
+                        new Rectangle(0, 0, bitmap.Width, bitmap.Height),
+                        GraphicsUnit.Pixel);
+                }
+            }
+            catch (DllNotFoundException)
+            {
+                ResizeSoftwareBilinear(bitmap, this);
+            }
+        }
+    }
+
+    private static void ResizeSoftwareBilinear(Bitmap src, Bitmap dst)
+    {
+        int sw = src.Width;
+        int sh = src.Height;
+        int dw = dst.Width;
+        int dh = dst.Height;
+        if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0)
+        {
+            return;
+        }
+
+        for (int y = 0; y < dh; y++)
+        {
+            int sy = Math.Clamp((int)((y + 0.5) * sh / dh), 0, sh - 1);
+            for (int x = 0; x < dw; x++)
+            {
+                int sx = Math.Clamp((int)((x + 0.5) * sw / dw), 0, sw - 1);
+                dst.SetPixel(x, y, src.GetPixel(sx, sy));
             }
         }
     }
@@ -1226,6 +1262,70 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
 
         _cpuAlphaMode = alphaMode;
         _hasDefinedPixels = true;
+        unchecked { _cpuGeneration++; }
+    }
+
+    /// <summary>
+    /// Captures CPU-backed RGBA8 pixels for direct vector-host upload (e.g., FerroUI) without
+    /// materializing a secondary WebGPU texture when no pending GPU-recorded commands exist.
+    /// </summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public bool TryCaptureDirectRgbaPixels(
+        out uint generation,
+        out int width,
+        out int height,
+        out Func<byte[]> readRgbaPixels)
+    {
+        using (EnterTextureLifetime(needsTexture: false))
+        {
+            ThrowIfDisposed();
+            if (_width <= 0 || _height <= 0)
+            {
+                generation = 0u;
+                width = 0;
+                height = 0;
+                readRgbaPixels = null!;
+                return false;
+            }
+
+            if (_textureLifetime is { Texture.IsDisposed: false } || _recordedContext.Commands.Count != 0)
+            {
+                if (!(OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() || OperatingSystem.IsBrowser()))
+                {
+                    generation = 0u;
+                    width = 0;
+                    height = 0;
+                    readRgbaPixels = null!;
+                    return false;
+                }
+            }
+
+            byte[] pixels = GetOrCreateCpuPixelsCore();
+            GpuTextureAlphaMode alphaMode = _cpuAlphaMode;
+            generation = _cpuGeneration;
+            width = _width;
+            height = _height;
+            readRgbaPixels = () =>
+            {
+                if (alphaMode != GpuTextureAlphaMode.Premultiplied)
+                {
+                    return pixels;
+                }
+
+                byte[] straight = new byte[pixels.Length];
+                for (int i = 0; i + 3 < pixels.Length; i += 4)
+                {
+                    byte a = pixels[i + 3];
+                    straight[i] = UnpremultiplyChannel(pixels[i], a);
+                    straight[i + 1] = UnpremultiplyChannel(pixels[i + 1], a);
+                    straight[i + 2] = UnpremultiplyChannel(pixels[i + 2], a);
+                    straight[i + 3] = a;
+                }
+
+                return straight;
+            };
+            return true;
+        }
     }
 
     private void ThrowIfDisposed()
@@ -1295,6 +1395,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
                 pixels[offset + 1] = green;
                 pixels[offset + 2] = blue;
                 pixels[offset + 3] = color.A;
+                unchecked { _cpuGeneration++; }
             }
 
             _cpuAlphaMode = alphaMode;
@@ -2454,6 +2555,7 @@ public class Bitmap : Image, IProGpuContextTextureLeaseSource
 
                     _cpuAlphaMode = _lockedTextureAlphaMode;
                     _hasDefinedPixels = true;
+                    unchecked { _cpuGeneration++; }
                 }
             }
             finally
