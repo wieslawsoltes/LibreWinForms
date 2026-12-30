@@ -1,0 +1,61 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>$(NetCurrent)</TargetFramework>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IsPackable>true</IsPackable>
+    <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
+    <PackageId>LibreWinForms.FerroUI</PackageId>
+    <Title>LibreWinForms FerroUI platform backend</Title>
+    <Description>Standalone high-performance FerroUI windowing, retained compositor, and 2D rendering backend for cross-platform System.Windows.Forms across Windows, Linux, macOS, Android, iOS, and Browser WASM (zero Silk.NET dependency).</Description>
+    <RepositoryUrl>https://github.com/wieslawsoltes/LibreWinForms</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>librewinforms;winforms;ferroui;compositor;windowing;rendering;cross-platform;android;ios;webassembly</PackageTags>
+    <SuppressDependenciesWhenPacking>false</SuppressDependenciesWhenPacking>
+    <NoWarn>$(NoWarn);NU5131</NoWarn>
+    <LibreWinFormsCanonicalPackageVersion Condition="'$(LibreWinFormsCanonicalPackageVersion)' == ''">0.1.0-source-first</LibreWinFormsCanonicalPackageVersion>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);CollectLibreWinFormsFerroUiPackageFiles</TargetsForTfmSpecificContentInPackage>
+    <LibreWinFormsFerroUiProject>$(RepoRoot)src/LibreWinForms.FerroUI/LibreWinForms.FerroUI.csproj</LibreWinFormsFerroUiProject>
+    <LibreWinFormsFerroUiOutput>$(ArtifactsDir)bin/LibreWinForms.FerroUI/$(Configuration)/$(TargetFramework)/</LibreWinFormsFerroUiOutput>
+    <LibreWinFormsFerroUiObject>$(ArtifactsDir)obj/LibreWinForms.FerroUI/$(Configuration)/$(TargetFramework)/</LibreWinFormsFerroUiObject>
+    <_LibreWinFormsDotNet Condition="'$(_LibreWinFormsDotNet)' == '' And '$(DOTNET_HOST_PATH)' != ''">$(DOTNET_HOST_PATH)</_LibreWinFormsDotNet>
+    <_LibreWinFormsDotNet Condition="'$(_LibreWinFormsDotNet)' == ''">dotnet</_LibreWinFormsDotNet>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageVersion Include="LibreWinForms.System.Windows.Forms" Version="$(LibreWinFormsCanonicalPackageVersion)" />
+    <PackageReference Include="LibreWinForms.System.Windows.Forms" />
+    <None Include="$(RepoRoot)README.md" Pack="true" PackagePath="/" />
+    <None Include="$(RepoRoot)src/LibreWinForms.FerroUI/wwwroot/**/*" Pack="true" PackagePath="contentFiles/any/any/wwwroot/" />
+  </ItemGroup>
+
+  <Target Name="BuildLibreWinFormsFerroUiPackagePayload">
+    <PropertyGroup>
+      <_ProGpuRootArg Condition="'$(LibreWinFormsProGpuSourceRoot)' != ''"> -p:LibreWinFormsProGpuSourceRoot=&quot;$(LibreWinFormsProGpuSourceRoot)&quot;</_ProGpuRootArg>
+    </PropertyGroup>
+    <Exec WorkingDirectory="$(RepoRoot)"
+          Command="&quot;$(_LibreWinFormsDotNet)&quot; build &quot;$(LibreWinFormsFerroUiProject)&quot; --configuration &quot;$(Configuration)&quot; -p:NetCurrent=&quot;$(TargetFramework)&quot; -p:LibreWinFormsReferenceMode=Project -p:LibreWinFormsUseProGpuSystemDrawing=true -p:MicrosoftNETCoreAppRefPackageVersion= -p:ContinuousIntegrationBuild=$(ContinuousIntegrationBuild)$(_ProGpuRootArg)" />
+  </Target>
+
+  <Target Name="CollectLibreWinFormsFerroUiPackageFiles"
+          DependsOnTargets="BuildLibreWinFormsFerroUiPackagePayload">
+    <Error Condition="!Exists('$(LibreWinFormsFerroUiOutput)LibreWinForms.FerroUI.dll')"
+           Text="The source-built LibreWinForms.FerroUI runtime payload was not produced." />
+    <Error Condition="!Exists('$(LibreWinFormsFerroUiObject)ref/LibreWinForms.FerroUI.dll')"
+           Text="The source-built LibreWinForms.FerroUI reference assembly was not produced." />
+
+    <ItemGroup>
+      <_LibreWinFormsFerroUiRuntimeFile Include="$(LibreWinFormsFerroUiOutput)LibreWinForms.FerroUI.dll" />
+      <_LibreWinFormsFerroUiRuntimeFile Include="$(LibreWinFormsFerroUiOutput)LibreWinForms.FerroUI.xml"
+                                        Condition="Exists('$(LibreWinFormsFerroUiOutput)LibreWinForms.FerroUI.xml')" />
+      <_LibreWinFormsFerroUiReferenceFile Include="$(LibreWinFormsFerroUiObject)ref/LibreWinForms.FerroUI.dll" />
+      <TfmSpecificPackageFile Include="@(_LibreWinFormsFerroUiRuntimeFile)">
+        <PackagePath>lib/$(TargetFramework)/%(_LibreWinFormsFerroUiRuntimeFile.FileName)%(_LibreWinFormsFerroUiRuntimeFile.Extension)</PackagePath>
+      </TfmSpecificPackageFile>
+      <TfmSpecificPackageFile Include="@(_LibreWinFormsFerroUiReferenceFile)">
+        <PackagePath>ref/$(TargetFramework)/%(_LibreWinFormsFerroUiReferenceFile.FileName)%(_LibreWinFormsFerroUiReferenceFile.Extension)</PackagePath>
+      </TfmSpecificPackageFile>
+    </ItemGroup>
+  </Target>
+</Project>

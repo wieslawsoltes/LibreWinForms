@@ -32,7 +32,24 @@ static class WinChatAssets
 {
     public static readonly Lazy<Bitmap[]> Gif = new(() =>
     {
-        var (w, h, frames) = ChatGif.Decode(File.ReadAllBytes(Path.Combine(Launch.ChatFolder, "spin.gif")));
+        byte[] gifBytes;
+        string diskPath = Path.Combine(Launch.ChatFolder, "spin.gif");
+        if (File.Exists(diskPath))
+        {
+            gifBytes = File.ReadAllBytes(diskPath);
+        }
+        else
+        {
+            var asm = typeof(WinChatAssets).Assembly;
+            string? resName = asm.GetManifestResourceNames()
+                .FirstOrDefault(n => n.EndsWith("spin.gif", StringComparison.OrdinalIgnoreCase));
+            if (resName is null)
+                throw new FileNotFoundException("spin.gif not found on disk or embedded resources.", diskPath);
+            using Stream s = asm.GetManifestResourceStream(resName)!;
+            gifBytes = new byte[s.Length];
+            s.ReadExactly(gifBytes);
+        }
+        var (w, h, frames) = ChatGif.Decode(gifBytes);
         return frames.Select(rgba =>
         {
             var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);

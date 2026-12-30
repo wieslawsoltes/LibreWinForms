@@ -12,12 +12,22 @@ namespace LibreWinForms.FerroUI;
 public sealed class FerroMonitorService : ILibreMonitorService
 {
     private readonly Func<FerroHostScreenInfo[]> _enumerateScreens;
+    private int _fallbackWidth = 1280;
+    private int _fallbackHeight = 720;
+    private double _fallbackScale = 1d;
 
     public FerroMonitorService(FerroHostRuntime runtime)
         : this(() =>
         {
             ArgumentNullException.ThrowIfNull(runtime);
-            return runtime.EventLoop.EnumerateScreens();
+            try
+            {
+                return runtime.EventLoop.EnumerateScreens();
+            }
+            catch (FerroHostException)
+            {
+                return [];
+            }
         })
     {
     }
@@ -27,11 +37,49 @@ public sealed class FerroMonitorService : ILibreMonitorService
         _enumerateScreens = enumerateScreens ?? throw new ArgumentNullException(nameof(enumerateScreens));
     }
 
+    /// <summary>Updates the virtual primary display dimensions used on mobile/browser single-view hosts.</summary>
+    public void UpdateViewport(int width, int height, double scale = 1d)
+    {
+        if (width > 0)
+        {
+            _fallbackWidth = width;
+        }
+
+        if (height > 0)
+        {
+            _fallbackHeight = height;
+        }
+
+        if (double.IsFinite(scale) && scale is > 0d and <= 8d)
+        {
+            _fallbackScale = scale;
+        }
+    }
+
     public IReadOnlyList<LibreMonitor> GetMonitors()
     {
         FerroHostScreenInfo[] screens = _enumerateScreens();
         if (screens.Length == 0)
         {
+            if (OperatingSystem.IsBrowser() || OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+            {
+                LibreRectangle fallbackBounds = new(0, 0, _fallbackWidth, _fallbackHeight);
+                return
+                [
+                    new LibreMonitor(
+                        Id: "ferro-screen-0",
+                        Bounds: fallbackBounds,
+                        WorkArea: fallbackBounds,
+                        DpiScale: _fallbackScale,
+                        IsPrimary: true,
+                        BitsPerPixel: 32,
+                        DisplayName: "DISPLAY1")
+                    {
+                        NativeCoordinateScale = _fallbackScale,
+                    },
+                ];
+            }
+
             throw new PlatformNotSupportedException("FerroUI host returned an empty monitor inventory.");
         }
 

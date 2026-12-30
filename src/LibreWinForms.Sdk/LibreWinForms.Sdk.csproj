@@ -12,6 +12,7 @@
     <NoWarn>$(NoWarn);NU5128</NoWarn>
     <LibreWinFormsCanonicalPackageVersion Condition="'$(LibreWinFormsCanonicalPackageVersion)' == ''">$(PackageVersion)</LibreWinFormsCanonicalPackageVersion>
     <LibreWinFormsProGpuBackendPackageVersion Condition="'$(LibreWinFormsProGpuBackendPackageVersion)' == ''">$(PackageVersion)</LibreWinFormsProGpuBackendPackageVersion>
+    <LibreWinFormsFerroUiBackendPackageVersion Condition="'$(LibreWinFormsFerroUiBackendPackageVersion)' == ''">$(PackageVersion)</LibreWinFormsFerroUiBackendPackageVersion>
     <LibreWinFormsProGpuPackageVersion Condition="'$(LibreWinFormsProGpuPackageVersion)' == ''">0.1.0-preview.74</LibreWinFormsProGpuPackageVersion>
     <!-- This describes the selected runtime/backend payload, not this SDK
          packaging project's own TFM or the installed build SDK's version.
@@ -80,6 +81,7 @@
       <_LibreWinFormsSdkVersionLine Include="    &lt;LibreWinFormsPackagedRuntimeVersion&gt;$(LibreWinFormsCanonicalPackageVersion)&lt;/LibreWinFormsPackagedRuntimeVersion&gt;" />
       <_LibreWinFormsSdkVersionLine Include="    &lt;LibreWinFormsPackagedRuntimeTargetFramework&gt;$(LibreWinFormsRuntimeTargetFramework)&lt;/LibreWinFormsPackagedRuntimeTargetFramework&gt;" />
       <_LibreWinFormsSdkVersionLine Include="    &lt;LibreWinFormsPackagedProGpuBackendVersion&gt;$(LibreWinFormsProGpuBackendPackageVersion)&lt;/LibreWinFormsPackagedProGpuBackendVersion&gt;" />
+      <_LibreWinFormsSdkVersionLine Include="    &lt;LibreWinFormsPackagedFerroUiBackendVersion&gt;$(LibreWinFormsFerroUiBackendPackageVersion)&lt;/LibreWinFormsPackagedFerroUiBackendVersion&gt;" />
       <_LibreWinFormsSdkVersionLine Include="    &lt;LibreWinFormsPackagedProGpuVersion&gt;$(LibreWinFormsProGpuPackageVersion)&lt;/LibreWinFormsPackagedProGpuVersion&gt;" />
       <_LibreWinFormsSdkVersionLine Include="  &lt;/PropertyGroup&gt;" />
       <_LibreWinFormsSdkVersionLine Include="&lt;/Project&gt;" />

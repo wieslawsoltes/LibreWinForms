@@ -68,6 +68,26 @@ public sealed class FerroDispatcher : ILibreDispatcher, ILibreThreadDispatcherPr
     /// <summary>Raised on the UI thread when an <c>'FHE1'</c> <c>USER_EVENT</c> record is pumped.</summary>
     public event Action<ulong, ulong>? UserEventReceived;
 
+    /// <summary>Raised when safe-area or system-bar insets change on mobile/desktop.</summary>
+    public event Action<ulong, float, float, float, float, bool>? InsetsChanged;
+
+    /// <summary>Raised when the virtual keyboard (IME input pane) opens, closes, or resizes.</summary>
+    public event Action<ulong, bool, float, float, float, float>? InputPaneChanged;
+
+    /// <summary>Raised on Android/mobile back button or predictive-back gesture.</summary>
+    public event Action<ulong, uint, float, float, float, int>? BackRequested;
+
+    /// <summary>Raised when an asynchronous native host operation (such as file dialog) completes.</summary>
+    public event Action<ulong, int, int>? AsyncResultReceived;
+
+    /// <summary>Raised when native OS/browser drag-and-drop events occur.</summary>
+    public event Action<ulong, uint, uint, float, float, uint, string?>? DragDropReceived;
+
+    /// <summary>Raised when the OS dark/light theme or high-contrast setting changes.</summary>
+    public event Action<bool, bool>? ThemeChanged;
+
+    public bool IsExternalPumped => _runtime?.Options.ResolveExternalPumped() ?? OperatingSystem.IsBrowser();
+
     public int ManagedThreadId => _threadId;
 
     public bool CheckAccess() => Environment.CurrentManagedThreadId == _threadId;
@@ -235,10 +255,66 @@ public sealed class FerroDispatcher : ILibreDispatcher, ILibreThreadDispatcherPr
         }
     }
 
+    /// <summary>
+    /// Executes one non-blocking frame turn suitable for Android Choreographer, iOS CADisplayLink,
+    /// and Browser <c>requestAnimationFrame</c> loops. Never blocks on OS wait handles.
+    /// </summary>
+    public void StepFrame(double timestampMs = 0d)
+    {
+        _ = timestampMs;
+        PumpOnce(maxWaitMs: 0);
+    }
+
+    /// <summary>
+    /// Injects synthetic host events (from Android View/Activity, iOS UIKit, or Browser JS)
+    /// into the native <c>'FHE1'</c> ring or directly dispatches them if native loop is absent.
+    /// </summary>
+    public void InjectEvents(ReadOnlySpan<FerroHostEventRecord> records)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (records.IsEmpty)
+        {
+            return;
+        }
+
+        FerroEventLoop? loop = _runtime?.TryGetEventLoop();
+        if (loop is not null && !loop.IsDisposed)
+        {
+            loop.InjectEvents(records);
+            return;
+        }
+
+        if (CheckAccess())
+        {
+            for (int i = 0; i < records.Length; i++)
+            {
+                DispatchEventRecord(in records[i]);
+            }
+        }
+        else
+        {
+            FerroHostEventRecord[] copy = records.ToArray();
+            Post(() =>
+            {
+                for (int i = 0; i < copy.Length; i++)
+                {
+                    DispatchEventRecord(in copy[i]);
+                }
+            });
+        }
+    }
+
     public void Run(CancellationToken cancellationToken)
     {
         VerifyAccess();
         _exitRequested = false;
+        if (IsExternalPumped)
+        {
+            // Mobile & Browser hosts own the OS frame loop; perform initial layout/paint turn and return.
+            StepFrame(0d);
+            return;
+        }
+
         RunNested(() => !_exitRequested, cancellationToken);
     }
 
@@ -246,6 +322,16 @@ public sealed class FerroDispatcher : ILibreDispatcher, ILibreThreadDispatcherPr
     {
         VerifyAccess();
         ArgumentNullException.ThrowIfNull(continueCondition);
+
+        if (IsExternalPumped)
+        {
+            if (continueCondition())
+            {
+                StepFrame(0d);
+            }
+
+            return;
+        }
 
         while (continueCondition())
         {
@@ -405,6 +491,50 @@ public sealed class FerroDispatcher : ILibreDispatcher, ILibreThreadDispatcherPr
         if (record.Kind == FerroHostEventKind.Exiting)
         {
             _exitRequested = true;
+            return;
+        }
+
+        if (record.Kind == FerroHostEventKind.InsetsChanged)
+        {
+            FerroEventReader.UnpackInsetsChanged(in record, out float l, out float t, out float r, out float b, out bool edge);
+            InsetsChanged?.Invoke(record.Window, l, t, r, b, edge);
+            return;
+        }
+
+        if (record.Kind == FerroHostEventKind.InputPaneChanged)
+        {
+            FerroEventReader.UnpackInputPaneChanged(in record, out bool open, out float x, out float y, out float w, out float h);
+            InputPaneChanged?.Invoke(record.Window, open, x, y, w, h);
+            return;
+        }
+
+        if (record.Kind == FerroHostEventKind.BackRequested)
+        {
+            FerroEventReader.UnpackBackRequested(in record, out uint phase, out float progress, out float x, out float y, out int edge);
+            BackRequested?.Invoke(record.Window, phase, progress, x, y, edge);
+            return;
+        }
+
+        if (record.Kind == FerroHostEventKind.AsyncResult)
+        {
+            FerroEventReader.UnpackAsyncResult(in record, out ulong reqId, out int status, out int byteLen);
+            AsyncResultReceived?.Invoke(reqId, status, byteLen);
+            return;
+        }
+
+        if (record.Kind == FerroHostEventKind.DragDrop)
+        {
+            FerroEventReader.UnpackDragDrop(in record, out uint kind, out uint effects, out float x, out float y, out uint mods);
+            string? text = record.TextLen > 0u ? FerroEventReader.DecodeInlineString(in record) : null;
+            DragDropReceived?.Invoke(record.Window, kind, effects, x, y, mods, text);
+            return;
+        }
+
+        if (record.Kind == FerroHostEventKind.ThemeChanged)
+        {
+            bool isDark = FerroEventReader.UnpackThemeIsDark(in record);
+            bool isHighContrast = (record.Flags & 2u) != 0u;
+            ThemeChanged?.Invoke(isDark, isHighContrast);
             return;
         }
 

@@ -1,0 +1,22 @@
+<Project>
+  <PropertyGroup>
+    <LibreWinFormsReferenceMode Condition="'$(LibreWinFormsReferenceMode)' == ''">Project</LibreWinFormsReferenceMode>
+  </PropertyGroup>
+  <Import Project="..\..\..\src\LibreWinForms.Sdk.WebAssembly\Sdk\Sdk.props" />
+
+  <PropertyGroup>
+    <AssemblyName>PerfLibreWinFormsFerroUI.Browser</AssemblyName>
+    <RootNamespace>PerfWinForms</RootNamespace>
+    <UseWindowsForms>true</UseWindowsForms>
+    <DefineConstants>$(DefineConstants);LIBREWINFORMS;LIBREWINFORMS_FERROUI;LIBREWINFORMS_BROWSER</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\*.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\PerfWinForms\*.cs" Link="PerfWinForms\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\Assets\fonts\*.ttf" LogicalName="fonts.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\Assets\chat-assets\spin.gif" LogicalName="chat-assets.spin.gif" />
+  </ItemGroup>
+
+  <Import Project="..\..\..\src\LibreWinForms.Sdk.WebAssembly\Sdk\Sdk.targets" />
+</Project>

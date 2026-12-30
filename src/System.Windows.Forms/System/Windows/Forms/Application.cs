@@ -1379,6 +1379,25 @@ public sealed partial class Application
         => ThreadContext.FromCurrent().RunMessageLoop(msoloop.Main, new ApplicationContext(mainForm));
 
     /// <summary>
+    ///  Starts a WinForms application using a form factory, supporting both desktop blocking loops
+    ///  and externally-pumped mobile/browser hosts (Android Choreographer, iOS CADisplayLink,
+    ///  Browser requestAnimationFrame) without blocking the OS UI thread.
+    /// </summary>
+    public static Form Start(Func<Form> mainFormFactory)
+    {
+        ArgumentNullException.ThrowIfNull(mainFormFactory);
+        Form mainForm = mainFormFactory();
+        if (OperatingSystem.IsBrowser() || OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+        {
+            mainForm.Show();
+            return mainForm;
+        }
+
+        Run(mainForm);
+        return mainForm;
+    }
+
+    /// <summary>
     ///  Begins running a standard application message loop on the current thread,
     ///  without a form.
     /// </summary>

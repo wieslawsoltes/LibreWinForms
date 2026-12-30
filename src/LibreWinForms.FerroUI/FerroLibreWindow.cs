@@ -778,6 +778,75 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow, I
         return _renderTarget.EncodePng();
     }
 
+    /// <summary>
+    /// Attaches or rebinds an externally owned OS surface (Android <c>ANativeWindow*</c>,
+    /// iOS <c>CAMetalLayer*</c>, or Browser <c>&lt;canvas&gt;</c>) via Host C-ABI v1.3 slot 65
+    /// without destroying the retained 5-band scene tree.
+    /// </summary>
+    public void AttachExternalSurface(
+        in FerroHostRawHandles rawHandles,
+        uint physicalWidth,
+        uint physicalHeight,
+        float scaleFactor)
+    {
+        ThrowIfDisposed();
+        uint w = Math.Max(1u, physicalWidth);
+        uint h = Math.Max(1u, physicalHeight);
+        float s = float.IsFinite(scaleFactor) && scaleFactor is > 0f and <= 8f ? scaleFactor : 1f;
+        _renderTarget.SetRawHandle(rawHandles, w, h, s);
+        NotifyExternalResize(w, h, s);
+    }
+
+    /// <summary>
+    /// Detaches the external surface (e.g. Android <c>surfaceDestroyed</c>) while preserving
+    /// the entire retained visual tree for instant rebind on <c>surfaceCreated</c>.
+    /// </summary>
+    public void DetachExternalSurface()
+    {
+        ThrowIfDisposed();
+        _renderTarget.SetRawHandle(null, 1u, 1u, (float)_framebufferScale);
+    }
+
+    /// <summary>Updates window bounds/DPI and queues a full repaint after an external host viewport change.</summary>
+    public void NotifyExternalResize(uint physicalWidth, uint physicalHeight, float scaleFactor)
+    {
+        ThrowIfDisposed();
+        float s = float.IsFinite(scaleFactor) && scaleFactor is > 0f and <= 8f ? scaleFactor : 1f;
+        _framebufferScale = s;
+        _dpiScale = s;
+        int logicalW = Math.Max(1, (int)Math.Round(physicalWidth / (double)s, MidpointRounding.AwayFromZero));
+        int logicalH = Math.Max(1, (int)Math.Round(physicalHeight / (double)s, MidpointRounding.AwayFromZero));
+        _bounds = new LibreRectangle(0, 0, logicalW, logicalH);
+        _renderTarget.Resize(Math.Max(1u, physicalWidth), Math.Max(1u, physicalHeight), s);
+        _events.PresentationScaleChanged(s);
+        _events.BoundsChanged(_bounds);
+        RequestPaint(dirtyRectangle: null);
+    }
+
+    public FerroHostInsets GetInsets()
+    {
+        ThrowIfDisposed();
+        return _nativeWindow.GetInsets();
+    }
+
+    public void SetTextInputOptions(in FerroHostTextInputOptions options)
+    {
+        ThrowIfDisposed();
+        _nativeWindow.SetTextInputOptions(in options);
+    }
+
+    public void SetBackHandled(bool canGoBack)
+    {
+        ThrowIfDisposed();
+        _nativeWindow.SetBackHandled(canGoBack);
+    }
+
+    public void TriggerHapticFeedback(uint actionCode = 0u, uint feedbackType = 3u)
+    {
+        ThrowIfDisposed();
+        _nativeWindow.TriggerHapticFeedback(actionCode, feedbackType);
+    }
+
     internal Graphics CreateTransientGraphics(LibrePoint origin, LibreRectangle clipRectangle)
     {
         ThrowIfDisposed();

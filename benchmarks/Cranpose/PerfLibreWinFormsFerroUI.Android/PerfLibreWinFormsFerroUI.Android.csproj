@@ -1,0 +1,32 @@
+<Project>
+  <PropertyGroup>
+    <LibreWinFormsReferenceMode Condition="'$(LibreWinFormsReferenceMode)' == ''">Project</LibreWinFormsReferenceMode>
+  </PropertyGroup>
+  <Import Project="..\..\..\src\LibreWinForms.Sdk\Sdk\Sdk.props" />
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <ApplicationId>dev.librewinforms.cranpose.ferroui</ApplicationId>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LibreWinFormsPlatform>FerroUI</LibreWinFormsPlatform>
+    <LibreWinFormsWindowBackend>Android</LibreWinFormsWindowBackend>
+    <LibreWinFormsRenderingBackend Condition="'$(LibreWinFormsRenderingBackend)' == ''">VelloCpu</LibreWinFormsRenderingBackend>
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+    <AssemblyName>PerfLibreWinFormsFerroUI.Android</AssemblyName>
+    <RootNamespace>PerfWinForms</RootNamespace>
+    <DefineConstants>$(DefineConstants);LIBREWINFORMS;LIBREWINFORMS_FERROUI;LIBREWINFORMS_ANDROID</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\*.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\PerfWinForms\*.cs" Link="PerfWinForms\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\Assets\fonts\*.ttf" LogicalName="fonts.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\Assets\chat-assets\spin.gif" LogicalName="chat-assets.spin.gif" />
+  </ItemGroup>
+
+  <Import Project="..\..\..\src\LibreWinForms.Sdk\Sdk\Sdk.targets" />
+</Project>
