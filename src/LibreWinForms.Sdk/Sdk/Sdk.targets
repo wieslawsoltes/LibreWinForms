@@ -16,7 +16,9 @@
          default for C#, Visual Basic, and F#. Libraries and explicit caller opt-outs retain their old policy. -->
     <LibreWinFormsUseSystemWindowsForms Condition="'$(LibreWinFormsUseSystemWindowsForms)' == '' And '$(UseWindowsForms)' == '' And '$(LibreWinFormsRequestedUseWindowsForms)' == '' And ('$(MSBuildProjectExtension)' == '.csproj' Or '$(MSBuildProjectExtension)' == '.vbproj' Or '$(MSBuildProjectExtension)' == '.fsproj') And ('$(OutputType)' == 'Exe' Or '$(OutputType)' == 'WinExe')">true</LibreWinFormsUseSystemWindowsForms>
     <LibreWinFormsUseSystemWindowsForms Condition="'$(LibreWinFormsUseSystemWindowsForms)' == ''">false</LibreWinFormsUseSystemWindowsForms>
-    <LibreWinFormsGenerateApplicationBootstrap Condition="'$(LibreWinFormsGenerateApplicationBootstrap)' == '' And '$(LibreWinFormsUseSystemWindowsForms)' == 'true'">true</LibreWinFormsGenerateApplicationBootstrap>
+    <!-- The bootstrap registers the backend for the whole process, so only the application gets it: a second
+         registration from a referenced Forms library fails before Main. A library can still ask for it explicitly. -->
+    <LibreWinFormsGenerateApplicationBootstrap Condition="'$(LibreWinFormsGenerateApplicationBootstrap)' == '' And '$(LibreWinFormsUseSystemWindowsForms)' == 'true' And ('$(OutputType)' == 'Exe' Or '$(OutputType)' == 'WinExe')">true</LibreWinFormsGenerateApplicationBootstrap>
     <LibreWinFormsGenerateApplicationBootstrap Condition="'$(LibreWinFormsGenerateApplicationBootstrap)' == ''">false</LibreWinFormsGenerateApplicationBootstrap>
     <LibreWinFormsUseProGpuSystemDrawing Condition="'$(LibreWinFormsPlatform)' != 'FerroUI'">true</LibreWinFormsUseProGpuSystemDrawing>
     <LibreWinFormsUseProGpuSystemDrawing Condition="'$(LibreWinFormsPlatform)' == 'FerroUI' And '$(LibreWinFormsUseProGpuSystemDrawing)' == ''">true</LibreWinFormsUseProGpuSystemDrawing>
