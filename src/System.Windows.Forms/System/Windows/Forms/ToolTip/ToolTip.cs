@@ -1547,7 +1547,18 @@ public partial class ToolTip : Component, IExtenderProvider, IHandle<HWND>
         {
             CoordinateMode = root.PortableWindowCoordinateMode
         };
-        using Graphics graphics = LibrePlatform.Current.Popups.CreateGraphics(request);
+        Graphics surface;
+        try
+        {
+            surface = LibrePlatform.Current.Popups.CreateGraphics(request);
+        }
+        catch (PlatformNotSupportedException)
+        {
+            // See ToolStripDropDownItem.ShowDropDownInternal: there is no tool tip.
+            return;
+        }
+
+        using Graphics graphics = surface;
         Rectangle bounds = new(Point.Empty, popupSize);
         if (OwnerDraw && !IsBalloon)
         {

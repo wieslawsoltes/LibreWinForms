@@ -81,7 +81,19 @@ public class ContextMenuStrip : ToolStripDropDownMenu
     // internal overload so we know whether or not to show mnemonics.
     internal void ShowInternal(Control source, Point location, bool isKeyboardActivated)
     {
+#if LIBREWINFORMS_PORTABLE
+        try
+        {
+            Show(source, location);
+        }
+        catch (PlatformNotSupportedException)
+        {
+            // See ToolStripDropDownItem.ShowDropDownInternal: the menu stays closed.
+            return;
+        }
+#else
         Show(source, location);
+#endif
 
         // if we were activated by keyboard - show mnemonics.
         if (isKeyboardActivated)
