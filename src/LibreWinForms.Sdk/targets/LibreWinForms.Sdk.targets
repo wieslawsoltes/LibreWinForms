@@ -16,7 +16,7 @@
     <_LibreWinFormsIsBrowser Condition="'$(TargetPlatformIdentifier)' == 'browser' Or $(TargetFramework.EndsWith('-browser')) Or '$(RuntimeIdentifier)' == 'browser-wasm'">true</_LibreWinFormsIsBrowser>
     <_LibreWinFormsBaseTargetFramework Condition="$(TargetFramework.StartsWith('net11.0'))">net11.0</_LibreWinFormsBaseTargetFramework>
     <_LibreWinFormsBaseTargetFramework Condition="'$(_LibreWinFormsBaseTargetFramework)' == ''">net10.0</_LibreWinFormsBaseTargetFramework>
-    <LibreWinFormsRenderingBackend Condition="'$(LibreWinFormsRenderingBackend)' == '' And '$(LibreWinFormsPlatform)' == 'FerroUI' And '$(_LibreWinFormsIsBrowser)' == 'true'">VelloCpu</LibreWinFormsRenderingBackend>
+    <LibreWinFormsRenderingBackend Condition="'$(LibreWinFormsRenderingBackend)' == '' And '$(LibreWinFormsPlatform)' == 'FerroUI' And '$(_LibreWinFormsIsBrowser)' == 'true'">ProGpu</LibreWinFormsRenderingBackend>
     <LibreWinFormsRenderingBackend Condition="'$(LibreWinFormsRenderingBackend)' == '' And '$(LibreWinFormsPlatform)' == 'FerroUI'">Auto</LibreWinFormsRenderingBackend>
     <LibreWinFormsRenderingBackend Condition="'$(LibreWinFormsRenderingBackend)' == ''">ProGPU</LibreWinFormsRenderingBackend>
     <LibreWinFormsAutoReferenceFerroUiRuntime Condition="'$(LibreWinFormsAutoReferenceFerroUiRuntime)' == ''">true</LibreWinFormsAutoReferenceFerroUiRuntime>
@@ -49,8 +49,8 @@
     <_LibreWinFormsFerroRenderEnum Condition="'$(LibreWinFormsRenderingBackend)' == 'SkiaGraphite'">SkiaGraphite</_LibreWinFormsFerroRenderEnum>
     <_LibreWinFormsFerroRenderEnum Condition="'$(LibreWinFormsRenderingBackend)' == 'Direct2D'">Direct2D</_LibreWinFormsFerroRenderEnum>
     <_LibreWinFormsFerroRenderEnum Condition="'$(LibreWinFormsRenderingBackend)' == 'Quartz'">Quartz</_LibreWinFormsFerroRenderEnum>
-    <_LibreWinFormsFerroRenderEnum Condition="'$(LibreWinFormsRenderingBackend)' == 'ProGpu'">ProGpu</_LibreWinFormsFerroRenderEnum>
-    <_LibreWinFormsFerroRenderEnum Condition="'$(LibreWinFormsRenderingBackend)' == 'ProGpuRust'">ProGpuRust</_LibreWinFormsFerroRenderEnum>
+    <_LibreWinFormsFerroRenderEnum Condition="'$(LibreWinFormsRenderingBackend)' == 'ProGpu' Or '$(LibreWinFormsRenderingBackend)' == 'ProGPU'">ProGpu</_LibreWinFormsFerroRenderEnum>
+    <_LibreWinFormsFerroRenderEnum Condition="'$(LibreWinFormsRenderingBackend)' == 'ProGpuRust' Or '$(LibreWinFormsRenderingBackend)' == 'ProGPURust'">ProGpuRust</_LibreWinFormsFerroRenderEnum>
     <_LibreWinFormsFerroRenderEnum Condition="'$(LibreWinFormsRenderingBackend)' == 'SoftwareHeadless' Or '$(LibreWinFormsRenderingBackend)' == 'Headless'">SoftwareHeadless</_LibreWinFormsFerroRenderEnum>
   </PropertyGroup>
 

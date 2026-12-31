@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using FerroUI.Host.Interop;
 using LibreWinForms.Platform;
 
 namespace LibreWinForms.FerroUI;
@@ -17,7 +18,14 @@ public sealed class FerroWindowService : ILibreWindowService, IFerroLoopParticip
     private readonly FerroReversibleDrawingStore _reversibleStore = new();
     private readonly Lock _windowsLock = new();
     private readonly List<FerroLibreWindow> _windows = [];
+    private PendingExternalSurface? _pendingExternalSurface;
     private bool _disposed;
+
+    private readonly record struct PendingExternalSurface(
+        FerroHostRawHandles Handles,
+        uint PhysicalWidth,
+        uint PhysicalHeight,
+        float ScaleFactor);
 
     public FerroWindowService(
         FerroDispatcher dispatcher,
@@ -75,9 +83,18 @@ public sealed class FerroWindowService : ILibreWindowService, IFerroLoopParticip
 
         FerroDispatcher threadDispatcher = (FerroDispatcher)_dispatcher.GetForCurrentThread();
         FerroLibreWindow window = new(this, threadDispatcher, _handles, _runtime, in options, events);
+        PendingExternalSurface? pendingSurface;
         lock (_windowsLock)
         {
+            bool isFirst = _windows.Count == 0;
             _windows.Add(window);
+            pendingSurface = isFirst ? _pendingExternalSurface : null;
+        }
+
+        if (pendingSurface is { } ps)
+        {
+            FerroHostRawHandles handles = ps.Handles;
+            window.AttachExternalSurface(in handles, ps.PhysicalWidth, ps.PhysicalHeight, ps.ScaleFactor);
         }
 
         IReadOnlyList<FerroReversibleDrawingOperation> activeReversible = _reversibleStore.Snapshot();
@@ -97,6 +114,26 @@ public sealed class FerroWindowService : ILibreWindowService, IFerroLoopParticip
         foreach (FerroLibreWindow window in windows)
         {
             window.ApplyReversibleOperations(snapshot);
+        }
+    }
+
+    internal void SetPendingExternalSurface(
+        in FerroHostRawHandles handles,
+        uint physicalWidth,
+        uint physicalHeight,
+        float scaleFactor)
+    {
+        lock (_windowsLock)
+        {
+            _pendingExternalSurface = new PendingExternalSurface(handles, physicalWidth, physicalHeight, scaleFactor);
+        }
+    }
+
+    internal void ClearPendingExternalSurface()
+    {
+        lock (_windowsLock)
+        {
+            _pendingExternalSurface = null;
         }
     }
 

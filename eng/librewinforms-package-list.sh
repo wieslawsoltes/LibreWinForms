@@ -9,6 +9,7 @@ librewinforms_preview_package_ids=(
 )
 
 librewinforms_preview_progpu_package_ids=(
+  ProGPU.Windowing.Abstractions
   ProGPU.Backend
   ProGPU.Backend.Dawn
   ProGPU.Native.Sdk
