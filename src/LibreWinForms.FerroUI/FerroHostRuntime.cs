@@ -190,6 +190,22 @@ public sealed class FerroHostRuntime : IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             EnsureNativeLoadedLocked();
+            // Ensure the OS EventLoop initializes first so ambient IPlatformGraphics
+            // (MetalPlatformGraphics, Win32Platform, FerroX11Platform) is published in
+            // FerroLocator before GPU renderers (Quartz, ProGpu, ProGpuRust, Skia,
+            // SkiaGraphite, VelloGpu, VelloHybrid, Direct2D) create their contexts.
+            if (_eventLoop is null || _eventLoop.IsDisposed)
+            {
+                try
+                {
+                    _eventLoop = FerroEventLoop.Create(ResolveEffectiveWindowBackend(_options.WindowBackend));
+                }
+                catch (FerroHostException)
+                {
+                    // Allow pure offscreen/headless renderers to proceed even if native windowing is unavailable.
+                }
+            }
+
             _renderer ??= FerroRenderer.Create(
                 _options.RenderBackend,
                 _options.MaxGpuCacheBytes > 0

@@ -171,6 +171,162 @@ public sealed class FerroLiveNativeEndToEndTests
         run.NativeHandle.Should().NotBe(FerroHostConstants.HandleNull);
     }
 
+    [Fact]
+    public void LiveNativeAllCompiledBackends_RenderWindowPixelsHitTestAndDrawingResources()
+    {
+        if (!FerroHostLibraryLoader.IsAvailable)
+        {
+            FerroHostLibraryLoader.Capabilities.Should().Be(FerroHostCapabilities.None);
+            return;
+        }
+
+        FerroHostCapabilities caps = FerroHostLibraryLoader.Capabilities;
+        List<(FerroHostRenderBackend Requested, FerroHostRenderBackend? ExpectedActive)> backends =
+        [
+            (FerroHostRenderBackend.Auto, null),
+        ];
+
+        if ((caps & FerroHostCapabilities.RenVelloCpu) != 0)
+        {
+            backends.Add((FerroHostRenderBackend.VelloCpu, FerroHostRenderBackend.VelloCpu));
+        }
+
+        if ((caps & FerroHostCapabilities.RenVelloHybrid) != 0)
+        {
+            backends.Add((FerroHostRenderBackend.VelloHybrid, FerroHostRenderBackend.VelloHybrid));
+        }
+
+        if ((caps & FerroHostCapabilities.RenVelloGpu) != 0)
+        {
+            backends.Add((FerroHostRenderBackend.VelloGpu, FerroHostRenderBackend.VelloGpu));
+        }
+
+        if ((caps & FerroHostCapabilities.RenSkia) != 0)
+        {
+            backends.Add((FerroHostRenderBackend.Skia, FerroHostRenderBackend.Skia));
+        }
+
+        if ((caps & FerroHostCapabilities.RenSkiaGraphite) != 0)
+        {
+            backends.Add((FerroHostRenderBackend.SkiaGraphite, FerroHostRenderBackend.SkiaGraphite));
+        }
+
+        if ((caps & FerroHostCapabilities.RenDirect2D) != 0)
+        {
+            backends.Add((FerroHostRenderBackend.Direct2D, FerroHostRenderBackend.Direct2D));
+        }
+
+        if ((caps & FerroHostCapabilities.RenQuartz) != 0)
+        {
+            backends.Add((FerroHostRenderBackend.Quartz, FerroHostRenderBackend.Quartz));
+        }
+
+        if ((caps & FerroHostCapabilities.RenProGpu) != 0)
+        {
+            backends.Add((FerroHostRenderBackend.ProGpu, FerroHostRenderBackend.ProGpu));
+        }
+
+        if ((caps & FerroHostCapabilities.RenProGpuRust) != 0)
+        {
+            backends.Add((FerroHostRenderBackend.ProGpuRust, FerroHostRenderBackend.ProGpuRust));
+        }
+
+        if ((caps & (FerroHostCapabilities.RenVelloCpu | FerroHostCapabilities.RenSkia)) != 0)
+        {
+            backends.Add((FerroHostRenderBackend.SoftwareHeadless, FerroHostRenderBackend.SoftwareHeadless));
+        }
+
+        FerroHostHitResult[] hits = new FerroHostHitResult[4];
+
+        foreach ((FerroHostRenderBackend requested, FerroHostRenderBackend? expectedActive) in backends)
+        {
+            using LibrePlatformServices services = FerroPlatform.CreateServices(
+                FerroHostWindowBackend.Headless,
+                requested);
+
+            FerroHostRuntime runtime = FerroPlatform.CurrentRuntime!;
+            if (expectedActive.HasValue)
+            {
+                runtime.Renderer.Backend.Should().Be(expectedActive.Value, $"requested backend {requested}");
+            }
+
+            ManagedLibreHandleRegistry handles = (ManagedLibreHandleRegistry)services.Handles;
+            LibreHandle controlA = handles.Allocate(new object(), LibreHandleKind.LogicalControl);
+            LibreHandle controlB = handles.Allocate(new object(), LibreHandleKind.LogicalControl);
+
+            TestWindowEvents events = new(frame =>
+            {
+                FerroRetainedPaintFrame ferroFrame = (FerroRetainedPaintFrame)frame;
+                ferroFrame.FallbackSink.Clear(LibreDrawingColor.White);
+
+                using (IFerroPaintLayer layerA = ferroFrame.OpenFerroLayer(
+                    controlA,
+                    new LibreRectangle(10, 10, 60, 40),
+                    new LibreRectangle(10, 10, 60, 40)))
+                {
+                    layerA.CommandSink?.DrawRectangle(
+                        new LibreDrawingRectF(0, 0, 60, 40),
+                        new LibreDrawingColor(240, 20, 20, 255),
+                        pen: null);
+                }
+
+                using IFerroPaintLayer layerB = ferroFrame.OpenFerroLayer(
+                    controlB,
+                    new LibreRectangle(100, 10, 60, 40),
+                    new LibreRectangle(100, 10, 60, 40));
+                layerB.CommandSink?.DrawRectangle(
+                    new LibreDrawingRectF(0, 0, 60, 40),
+                    new LibreDrawingColor(20, 60, 240, 255),
+                    pen: null);
+            });
+
+            using FerroLibreWindow window = (FerroLibreWindow)services.Windows.Create(
+                new LibreWindowCreateOptions(
+                    $"FerroUI {requested}",
+                    new LibreRectangle(0, 0, 180, 100),
+                    LibreWindowOptions.Visible | LibreWindowOptions.Decorated,
+                    Owner: default),
+                events);
+
+            services.Painting.InvalidateAll(window.Handle);
+            services.Painting.Present(window.Handle);
+
+            byte[] rgba = window.ReadPixelsRgba(out uint w, out uint h, out uint stride);
+            w.Should().BeGreaterThanOrEqualTo(180u, $"backend {requested}");
+            h.Should().BeGreaterThanOrEqualTo(100u, $"backend {requested}");
+
+            int offA = (int)((25 * stride) + (30 * 4));
+            rgba[offA + 0].Should().BeGreaterThan(180, $"backend {requested} red channel at controlA");
+            rgba[offA + 2].Should().BeLessThan(80, $"backend {requested} blue channel at controlA");
+
+            int offB = (int)((25 * stride) + (125 * 4));
+            rgba[offB + 0].Should().BeLessThan(80, $"backend {requested} red channel at controlB");
+            rgba[offB + 2].Should().BeGreaterThan(180, $"backend {requested} blue channel at controlB");
+
+            byte[] png = window.EncodePng();
+            png.Length.Should().BeGreaterThan(32, $"backend {requested} PNG");
+            png[0].Should().Be(0x89);
+            png[1].Should().Be((byte)'P');
+            png[2].Should().Be((byte)'N');
+            png[3].Should().Be((byte)'G');
+
+            int hitCount = window.HitTestPoint(30f, 25f, hits);
+            hitCount.Should().BeGreaterThan(0, $"backend {requested} hit-test");
+            hits[0].UserTag.Should().Be(unchecked((ulong)(long)controlA.Value));
+
+            ILibreDrawingBackend drawingBackend = LibreDrawingBackendRegistry.GetDefault();
+            byte[] px4 = new byte[4 * 4 * 4];
+            px4.AsSpan().Fill(255);
+            using ILibreDrawingBitmap bmp = drawingBackend.Bitmaps.CreateBitmapRgba(4, 4, 16, px4);
+            bmp.NativeHandle.Should().NotBe(FerroHostConstants.HandleNull);
+
+            LibreDrawingFontSpec font = new("Sans-Serif", 14f);
+            LibreDrawingTextMetrics tm = drawingBackend.TextShaping.MeasureText("WinForms", in font);
+            tm.Width.Should().BeGreaterThan(0f, $"backend {requested} text measure");
+            tm.Height.Should().BeGreaterThan(0f, $"backend {requested} text height");
+        }
+    }
+
     private sealed class TestWindowEvents(Action<ILibrePaintFrame> onPaint) : ILibreWindowEvents
     {
         public bool Closing() => true;

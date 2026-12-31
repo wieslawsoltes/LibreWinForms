@@ -990,21 +990,35 @@ public static unsafe partial class FerroHostNative
         FerroHostLibraryLoader.EnsureDllImportResolverRegistered();
     }
 
-    [LibraryImport(LibraryName, EntryPoint = "ferro_host_get_api")]
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    public static partial FerroHostApi* GetApi(uint abiVersion);
+    // Use DllImport with CallingConvention.Cdecl (under DisableRuntimeMarshalling=true)
+    // rather than UnmanagedCallConvAttribute with CallConvs=[typeof(CallConvCdecl)]:
+    // .NET 10 mono-aot-cross hits an sgen-alloc.c:409 assertion when decoding Type[]
+    // custom attribute arguments on UnmanagedCallConvAttribute during browser-wasm AOT.
+#pragma warning disable SYSLIB1054
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "ferro_host_get_api")]
+    public static extern FerroHostApi* GetApi(uint abiVersion);
 
-    [LibraryImport(LibraryName, EntryPoint = "ferro_host_capabilities")]
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    public static partial ulong Capabilities();
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "ferro_host_capabilities")]
+    public static extern ulong Capabilities();
 
-    [LibraryImport(LibraryName, EntryPoint = "ferro_host_release_any")]
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    public static partial void ReleaseAny(ulong handle);
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "ferro_host_release_any")]
+    public static extern void ReleaseAny(ulong handle);
 
-    [LibraryImport(LibraryName, EntryPoint = "ferro_host_last_error_utf8")]
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    public static partial uint LastErrorUtf8(byte* outBuf, uint capacity);
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "ferro_host_last_error_utf8")]
+    public static extern uint LastErrorUtf8(byte* outBuf, uint capacity);
+#pragma warning restore SYSLIB1054
+
+    /// <summary>
+    /// Static-linked (<c>__Internal</c>) bootstrap entry point for iOS / MacCatalyst / Browser WASM
+    /// where <c>ferroui_host_capi.a</c> is linked directly into the main executable.
+    /// </summary>
+    internal static class StaticInternalBootstrap
+    {
+#pragma warning disable SYSLIB1054
+        [DllImport("__Internal", CallingConvention = CallingConvention.Cdecl, EntryPoint = "ferro_host_get_api")]
+        internal static extern FerroHostApi* GetApi(uint abiVersion);
+#pragma warning restore SYSLIB1054
+    }
 
     /// <summary>
     /// Ensures Mono WebAssembly's <c>ManagedToNativeGenerator</c> emits every distinct
@@ -1255,6 +1269,22 @@ public static unsafe class FerroHostLibraryLoader
                 {
                     try
                     {
+                        FerroHostApi* staticApi = FerroHostNative.StaticInternalBootstrap.GetApi(FerroHostConstants.AbiVersion);
+                        if (ValidateApiTable(staticApi, out _))
+                        {
+                            s_api = staticApi;
+                            s_loadedPath = "__Internal";
+                            s_lastLoadError = null;
+                            api = staticApi;
+                            return true;
+                        }
+                    }
+                    catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or PlatformNotSupportedException)
+                    {
+                    }
+
+                    try
+                    {
                         nint mainHandle = NativeLibrary.GetMainProgramHandle();
                         if (mainHandle != nint.Zero &&
                             BindHandleLocked(mainHandle, "<main>", ownsHandle: false, out _))
@@ -1269,7 +1299,7 @@ public static unsafe class FerroHostLibraryLoader
                 }
             }
 
-            // 4. Fallback to LibraryImport bootstrap (respects custom resolvers / static linkers / WASM emscripten)
+            // 4. Fallback to static P/Invoke bootstrap (respects custom resolvers / static linkers / WASM emscripten)
             try
             {
                 FerroHostApi* p = FerroHostNative.GetApi(FerroHostConstants.AbiVersion);
@@ -1286,6 +1316,27 @@ public static unsafe class FerroHostLibraryLoader
             catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or PlatformNotSupportedException)
             {
                 s_lastLoadError = ex.Message;
+            }
+
+            if (OperatingSystem.IsBrowser())
+            {
+                try
+                {
+                    FerroHostApi* pInternal = FerroHostNative.StaticInternalBootstrap.GetApi(FerroHostConstants.AbiVersion);
+                    if (ValidateApiTable(pInternal, out string? internalErr))
+                    {
+                        s_api = pInternal;
+                        s_loadedPath = "__Internal";
+                        s_lastLoadError = null;
+                        api = pInternal;
+                        return true;
+                    }
+                    s_lastLoadError = internalErr;
+                }
+                catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or PlatformNotSupportedException)
+                {
+                    s_lastLoadError = ex.Message;
+                }
             }
 
             api = null;

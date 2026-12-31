@@ -24,6 +24,7 @@ public sealed class FerroAllPlatformTests
     {
         using var runtime = new FerroHostRuntime(new FerroPlatformOptions
         {
+            WindowBackend = FerroHostWindowBackend.Headless,
             LoopMode = FerroHostLoopMode.ExternalPumped,
             LazyNativeInitialization = true,
         });

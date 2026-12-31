@@ -5,11 +5,11 @@
     <OutputType Condition="'$(OutputType)' == ''">Exe</OutputType>
     <LibreWinFormsPlatform>FerroUI</LibreWinFormsPlatform>
     <LibreWinFormsWindowBackend Condition="'$(LibreWinFormsWindowBackend)' == ''">Browser</LibreWinFormsWindowBackend>
-    <LibreWinFormsRenderingBackend Condition="'$(LibreWinFormsRenderingBackend)' == ''">VelloCpu</LibreWinFormsRenderingBackend>
+    <LibreWinFormsRenderingBackend Condition="'$(LibreWinFormsRenderingBackend)' == ''">ProGpu</LibreWinFormsRenderingBackend>
     <WasmBuildNative Condition="'$(WasmBuildNative)' == ''">true</WasmBuildNative>
-    <!-- Match Rust stable wasm32-unknown-emscripten std (-fexceptions) while keeping WASM SIMD128 enabled -->
-    <WasmEnableExceptionHandling Condition="'$(WasmEnableExceptionHandling)' == ''">false</WasmEnableExceptionHandling>
+    <WasmEnableExceptionHandling Condition="'$(WasmEnableExceptionHandling)' == ''">true</WasmEnableExceptionHandling>
     <WasmEnableSIMD Condition="'$(WasmEnableSIMD)' == ''">true</WasmEnableSIMD>
+    <WasmInitialHeapSize Condition="'$(WasmInitialHeapSize)' == ''">67108864</WasmInitialHeapSize>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <_LibreWinFormsSkipMicrosoftNetSdkTargets>true</_LibreWinFormsSkipMicrosoftNetSdkTargets>
   </PropertyGroup>

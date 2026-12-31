@@ -164,6 +164,9 @@ public sealed class FerroExternalHostSession : IDisposable
 
     public FerroLibreWindow? PrimaryWindow => _windows.FirstOpenWindow;
 
+    public FerroHostRenderBackend ActiveRenderBackend
+        => FerroPlatform.CurrentRuntime?.TryGetRenderer()?.Backend ?? FerroHostRenderBackend.Auto;
+
     public void AttachSurface(
         FerroHostRawWindowKind windowKind,
         FerroHostRawDisplayKind displayKind,
@@ -178,15 +181,17 @@ public sealed class FerroExternalHostSession : IDisposable
         int logicalH = Math.Max(1, (int)Math.Round(physicalHeight / (double)s, MidpointRounding.AwayFromZero));
         _monitors.UpdateViewport(logicalW, logicalH, s);
 
+        FerroHostRawHandles handles = new()
+        {
+            WindowKind = windowKind,
+            DisplayKind = displayKind,
+            WindowPtr = windowPtr,
+            DisplayPtr = displayPtr,
+        };
+        _windows.SetPendingExternalSurface(in handles, physicalWidth, physicalHeight, s);
+
         if (_windows.FirstOpenWindow is { } window)
         {
-            FerroHostRawHandles handles = new()
-            {
-                WindowKind = windowKind,
-                DisplayKind = displayKind,
-                WindowPtr = windowPtr,
-                DisplayPtr = displayPtr,
-            };
             window.AttachExternalSurface(in handles, physicalWidth, physicalHeight, s);
         }
     }
@@ -201,7 +206,10 @@ public sealed class FerroExternalHostSession : IDisposable
     }
 
     public void DetachSurface()
-        => _windows.FirstOpenWindow?.DetachExternalSurface();
+    {
+        _windows.ClearPendingExternalSurface();
+        _windows.FirstOpenWindow?.DetachExternalSurface();
+    }
 
     public void StepFrame(double timestampMs)
     {
