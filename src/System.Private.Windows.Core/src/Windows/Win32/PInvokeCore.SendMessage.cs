@@ -12,6 +12,14 @@ internal static partial class PInvokeCore
         WPARAM wParam = default,
         LPARAM lParam = default) where T : IHandle<HWND>
     {
+#if LIBREWINFORMS_PORTABLE
+        if (hWnd.Wrapper is IPortableMessageTarget target
+            && target.TryProcessPortableMessage((uint)Msg, wParam, lParam, out LRESULT portableResult))
+        {
+            return portableResult;
+        }
+
+#endif
         LRESULT result = SendMessage(hWnd.Handle, (uint)Msg, wParam, lParam);
         GC.KeepAlive(hWnd.Wrapper);
         return result;

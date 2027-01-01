@@ -51,7 +51,12 @@ public partial class TrackBar : Control, ISupportInitialize
     /// </summary>
     public TrackBar() : base()
     {
+#if LIBREWINFORMS_PORTABLE
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint
+            | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+#else
         SetStyle(ControlStyles.UserPaint, false);
+#endif
         SetStyle(ControlStyles.UseTextForAccessibility, false);
 
         _requestedDim = PreferredDimension;
@@ -774,6 +779,10 @@ public partial class TrackBar : Control, ISupportInitialize
     /// </remarks>
     private void DrawTicksManually()
     {
+#if LIBREWINFORMS_PORTABLE
+        // OnPaint draws the ticks.
+        Invalidate();
+#else
         if (_tickStyle == TickStyle.None || _autoDrawTicks)
         {
             return;
@@ -798,6 +807,7 @@ public partial class TrackBar : Control, ISupportInitialize
             LRESULT lresult = PInvokeCore.SendMessage(this, PInvoke.TBM_SETTIC, lParam: (IntPtr)i);
             Debug.Assert((bool)(BOOL)lresult);
         }
+#endif
     }
 
     /// <summary>
@@ -845,6 +855,10 @@ public partial class TrackBar : Control, ISupportInitialize
         return (keyData & Keys.KeyCode) switch
         {
             Keys.PageUp or Keys.PageDown or Keys.Home or Keys.End => true,
+#if LIBREWINFORMS_PORTABLE
+            // The native control asks for the arrows through WM_GETDLGCODE.
+            Keys.Left or Keys.Right or Keys.Up or Keys.Down => true,
+#endif
             _ => base.IsInputKey(keyData),
         };
     }
