@@ -35,6 +35,7 @@ public sealed partial class CodeDomComponentSerializationService
         private const string ShimKey = "Shim";
 
         private MemoryStream? _resourceStream;
+        private Hashtable? _resourceSnapshot;
 
         // Transient fields only used during creation of the store
         private readonly Dictionary<object, ObjectData> _objects;
@@ -158,14 +159,22 @@ public sealed partial class CodeDomComponentSerializationService
             // Also serialize out resources if we have any we force this in order for undo to work correctly.
             if (_resources is not null)
             {
-                Debug.Assert(_resourceStream is null, "Attempting to close a serialization store with already serialized resources");
-                if (_resourceStream is null)
+                Debug.Assert(_resourceStream is null && _resourceSnapshot is null, "Attempting to close a serialization store with already serialized resources");
+                if (_resourceStream is null && _resourceSnapshot is null)
                 {
-                    _resourceStream = new MemoryStream();
+                    if (AppContext.TryGetSwitch("System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization", out bool enableBinaryFormatter)
+                        && enableBinaryFormatter)
+                    {
+                        _resourceStream = new MemoryStream();
 
 #pragma warning disable SYSLIB0011 // Type or member is obsolete
-                    new BinaryFormatter().Serialize(_resourceStream, _resources.Data);
+                        new BinaryFormatter().Serialize(_resourceStream, _resources.Data);
 #pragma warning restore SYSLIB0011
+                    }
+                    else
+                    {
+                        _resourceSnapshot = SnapshotResources(_resources.Data);
+                    }
                 }
             }
 
@@ -236,6 +245,10 @@ public sealed partial class CodeDomComponentSerializationService
 #pragma warning restore SYSLIB0011
                 _resources = new LocalResourceManager(resources);
             }
+            else if (_resourceSnapshot is not null)
+            {
+                _resources = new LocalResourceManager(SnapshotResources(_resourceSnapshot));
+            }
 
             using (delegator.Manager.CreateSession())
             {
@@ -279,6 +292,44 @@ public sealed partial class CodeDomComponentSerializationService
         internal void DeserializeTo(IServiceProvider provider, IContainer container, bool validateRecycledTypes, bool applyDefaults)
         {
             Deserialize(provider, container, validateRecycledTypes, applyDefaults, objects: null);
+        }
+
+        private static Hashtable SnapshotResources(Hashtable source)
+        {
+            Hashtable copy = new(source.Count);
+            foreach (DictionaryEntry entry in source)
+            {
+                copy[entry.Key] = CloneResourceValue(entry.Value);
+            }
+
+            return copy;
+        }
+
+        private static object? CloneResourceValue(object? value)
+        {
+            if (value is null || value is string || value.GetType().IsValueType)
+            {
+                return value;
+            }
+
+            if (value is byte[] bytes)
+            {
+                return (byte[])bytes.Clone();
+            }
+
+            if (value is ICloneable cloneable)
+            {
+                try
+                {
+                    return cloneable.Clone();
+                }
+                catch
+                {
+                    return value;
+                }
+            }
+
+            return value;
         }
 
         /// <summary>

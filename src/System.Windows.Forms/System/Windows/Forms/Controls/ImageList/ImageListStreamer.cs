@@ -8,9 +8,6 @@ using System.Runtime.Serialization;
 using System.Buffers.Binary;
 using System.Drawing.Imaging;
 using Bitmap = System.Drawing.Bitmap;
-using Graphics = System.Drawing.Graphics;
-using GraphicsUnit = System.Drawing.GraphicsUnit;
-using Rectangle = System.Drawing.Rectangle;
 using Size = System.Drawing.Size;
 #else
 using Windows.Win32.System.Com;
@@ -153,23 +150,7 @@ public sealed class ImageListStreamer : ISerializable, IDisposable
                 }
 
                 Bitmap image = new(imageWidth, imageHeight, PixelFormat.Format32bppArgb);
-                using (Graphics graphics = Graphics.FromImage(image))
-                {
-                    graphics.DrawImage(
-                        colorStrip,
-                        new Rectangle(0, 0, imageWidth, imageHeight),
-                        sourceX,
-                        sourceY,
-                        imageWidth,
-                        imageHeight,
-                        GraphicsUnit.Pixel);
-                }
-
-                if (maskStrip is not null)
-                {
-                    ApplyPortableMask(image, maskStrip, sourceX, sourceY);
-                }
-
+                CopyPortableTile(image, colorStrip, maskStrip, sourceX, sourceY);
                 _portableImages.Add(image);
             }
         }
@@ -233,9 +214,15 @@ public sealed class ImageListStreamer : ISerializable, IDisposable
         return new Bitmap(stream);
     }
 
-    private static void ApplyPortableMask(Bitmap image, Bitmap maskStrip, int sourceX, int sourceY)
+    private static void CopyPortableTile(
+        Bitmap image,
+        Bitmap colorStrip,
+        Bitmap? maskStrip,
+        int sourceX,
+        int sourceY)
     {
-        if (sourceX + image.Width > maskStrip.Width || sourceY + image.Height > maskStrip.Height)
+        if (maskStrip is not null
+            && (sourceX + image.Width > maskStrip.Width || sourceY + image.Height > maskStrip.Height))
         {
             throw new InvalidOperationException(SR.ImageListStreamerLoadFailed);
         }
@@ -244,12 +231,43 @@ public sealed class ImageListStreamer : ISerializable, IDisposable
         {
             for (int x = 0; x < image.Width; x++)
             {
-                Color mask = maskStrip.GetPixel(sourceX + x, sourceY + y);
-                if (mask.R >= 128 && mask.G >= 128 && mask.B >= 128)
+                Color color = colorStrip.GetPixel(sourceX + x, sourceY + y);
+                if (maskStrip is not null)
                 {
-                    Color color = image.GetPixel(x, y);
-                    image.SetPixel(x, y, Color.FromArgb(0, color.R, color.G, color.B));
+                    Color mask = maskStrip.GetPixel(sourceX + x, sourceY + y);
+                    if (mask.R >= 128 && mask.G >= 128 && mask.B >= 128)
+                    {
+                        color = Color.FromArgb(0, color.R, color.G, color.B);
+                    }
                 }
+
+                image.SetPixel(x, y, color);
+            }
+        }
+    }
+
+    private static void CopyScaledPortableBitmap(
+        Bitmap destination,
+        Bitmap source,
+        int destX,
+        int destY,
+        int destWidth,
+        int destHeight)
+    {
+        int srcWidth = source.Width;
+        int srcHeight = source.Height;
+        if (srcWidth <= 0 || srcHeight <= 0 || destWidth <= 0 || destHeight <= 0)
+        {
+            return;
+        }
+
+        for (int y = 0; y < destHeight; y++)
+        {
+            int sy = srcHeight == destHeight ? y : Math.Clamp((int)((y + 0.5) * srcHeight / destHeight), 0, srcHeight - 1);
+            for (int x = 0; x < destWidth; x++)
+            {
+                int sx = srcWidth == destWidth ? x : Math.Clamp((int)((x + 0.5) * srcWidth / destWidth), 0, srcWidth - 1);
+                destination.SetPixel(destX + x, destY + y, source.GetPixel(sx, sy));
             }
         }
     }
@@ -334,24 +352,18 @@ public sealed class ImageListStreamer : ISerializable, IDisposable
             checked(imageSize.Width * 4),
             checked(imageSize.Height * rowCount),
             PixelFormat.Format32bppArgb);
-        using (Graphics graphics = Graphics.FromImage(colorStrip))
+        for (int index = 0; index < imageCount; index++)
         {
-            graphics.Clear(Color.Transparent);
-            for (int index = 0; index < imageCount; index++)
+            using System.Drawing.Image image = _imageList.Images[index];
+            if (image is Bitmap sourceBitmap)
             {
-                using System.Drawing.Image image = _imageList.Images[index];
-                graphics.DrawImage(
-                    image,
-                    new Rectangle(
-                        (index % 4) * imageSize.Width,
-                        (index / 4) * imageSize.Height,
-                        imageSize.Width,
-                        imageSize.Height),
-                    0,
-                    0,
-                    image.Width,
-                    image.Height,
-                    GraphicsUnit.Pixel);
+                CopyScaledPortableBitmap(
+                    colorStrip,
+                    sourceBitmap,
+                    (index % 4) * imageSize.Width,
+                    (index / 4) * imageSize.Height,
+                    imageSize.Width,
+                    imageSize.Height);
             }
         }
 

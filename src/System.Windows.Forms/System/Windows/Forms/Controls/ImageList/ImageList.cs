@@ -616,18 +616,29 @@ public sealed partial class ImageList : Component, IHandle<HIMAGELIST>
             var result = new Bitmap(_imageSize.Width, _imageSize.Height, PixelFormat.Format32bppArgb);
             try
             {
-                using Graphics graphics = Graphics.FromImage(result);
                 Rectangle source = (original._options & OriginalOptions.ImageStrip) != 0
                     ? new Rectangle(frameIndex * _imageSize.Width, 0, _imageSize.Width, _imageSize.Height)
                     : new Rectangle(Point.Empty, bitmap.Size);
-                graphics.DrawImage(
-                    bitmap,
-                    new Rectangle(Point.Empty, _imageSize),
-                    source.X,
-                    source.Y,
-                    source.Width,
-                    source.Height,
-                    GraphicsUnit.Pixel);
+                int dstW = _imageSize.Width;
+                int dstH = _imageSize.Height;
+                for (int y = 0; y < dstH; y++)
+                {
+                    int sy = source.Y + (source.Height == dstH ? y : Math.Clamp((int)((y + 0.5) * source.Height / dstH), 0, Math.Max(0, source.Height - 1)));
+                    if (sy < 0 || sy >= bitmap.Height)
+                    {
+                        continue;
+                    }
+
+                    for (int x = 0; x < dstW; x++)
+                    {
+                        int sx = source.X + (source.Width == dstW ? x : Math.Clamp((int)((x + 0.5) * source.Width / dstW), 0, Math.Max(0, source.Width - 1)));
+                        if (sx >= 0 && sx < bitmap.Width)
+                        {
+                            result.SetPixel(x, y, bitmap.GetPixel(sx, sy));
+                        }
+                    }
+                }
+
                 return result;
             }
             catch

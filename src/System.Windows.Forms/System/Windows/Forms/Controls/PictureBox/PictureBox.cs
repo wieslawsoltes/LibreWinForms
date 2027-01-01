@@ -25,8 +25,10 @@ public partial class PictureBox : Control, ISupportInitialize
         !AppContext.TryGetSwitch("System.Windows.Forms.PictureBox.UseWebRequest", out bool useWebRequest)
         || useWebRequest;
 
-    private static readonly HttpClient s_httpClient = !AppContextSwitches.ServicePointManagerCheckCrl ? new() :
-        new(new HttpClientHandler { CheckCertificateRevocationList = true });
+    private static readonly HttpClient s_httpClient =
+        OperatingSystem.IsBrowser() || !AppContextSwitches.ServicePointManagerCheckCrl
+            ? new()
+            : new(new HttpClientHandler { CheckCertificateRevocationList = true });
 
     /// <summary>
     ///  The type of border this control will have.

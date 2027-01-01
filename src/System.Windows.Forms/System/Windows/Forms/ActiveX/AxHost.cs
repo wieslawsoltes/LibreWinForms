@@ -46,8 +46,12 @@ public abstract unsafe partial class AxHost : Control, ISupportInitialize, ICust
     private const int EDITM_OBJECT = 1; // object provided an edit verb and we invoked it
     private const int EDITM_HOST = 2;   // we invoked our own edit verb
 
-    private readonly uint _subclassCheckMessage
-        = PInvoke.RegisterWindowMessage($"{Application.WindowMessagesVersion}_subclassCheck");
+    private readonly uint _subclassCheckMessage =
+#if LIBREWINFORMS_PORTABLE
+        0xC00A;
+#else
+        PInvoke.RegisterWindowMessage($"{Application.WindowMessagesVersion}_subclassCheck");
+#endif
 
     private const int REGMSG_RETVAL = 123;
 

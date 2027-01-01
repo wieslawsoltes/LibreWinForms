@@ -14,7 +14,11 @@ internal static class RegisteredMessage
         {
             if (s_wmMouseEnterMessage == 0)
             {
+#if LIBREWINFORMS_PORTABLE
+                s_wmMouseEnterMessage = 0xC004;
+#else
                 s_wmMouseEnterMessage = PInvoke.RegisterWindowMessage("WinFormsMouseEnter");
+#endif
             }
 
             return s_wmMouseEnterMessage;
@@ -27,7 +31,11 @@ internal static class RegisteredMessage
         {
             if (s_wmUnSubclass == 0)
             {
+#if LIBREWINFORMS_PORTABLE
+                s_wmUnSubclass = 0xC005;
+#else
                 s_wmUnSubclass = PInvoke.RegisterWindowMessage("WinFormsUnSubclass");
+#endif
             }
 
             return s_wmUnSubclass;

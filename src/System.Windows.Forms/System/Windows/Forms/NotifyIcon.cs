@@ -29,7 +29,12 @@ public sealed partial class NotifyIcon : Component
     private static readonly object s_balloonTipClosedEvent = new();
 
     private const int WM_TRAYMOUSEMESSAGE = (int)PInvokeCore.WM_USER + 1024;
-    private static uint WM_TASKBARCREATED { get; } = PInvoke.RegisterWindowMessage("TaskbarCreated");
+    private static uint WM_TASKBARCREATED { get; } =
+#if LIBREWINFORMS_PORTABLE
+        0xC008;
+#else
+        PInvoke.RegisterWindowMessage("TaskbarCreated");
+#endif
 
     private readonly Lock _lock = new();
 

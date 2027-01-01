@@ -41,7 +41,12 @@ internal static partial class WebBrowserHelper
     internal static Guid s_maskEdit_Clsid = new("{c932ba85-4374-101b-a56c-00aa003668dc}");
 
     // Window message to check if we have already sub-classed
-    internal static uint REGMSG_MSG { get; } = PInvoke.RegisterWindowMessage($"{Application.WindowMessagesVersion}_subclassCheck");
+    internal static uint REGMSG_MSG { get; } =
+#if LIBREWINFORMS_PORTABLE
+        0xC009;
+#else
+        PInvoke.RegisterWindowMessage($"{Application.WindowMessagesVersion}_subclassCheck");
+#endif
     internal const int REGMSG_RETVAL = 123;
 
     //

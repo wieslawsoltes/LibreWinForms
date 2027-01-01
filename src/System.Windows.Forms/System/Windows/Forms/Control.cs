@@ -11845,6 +11845,17 @@ public unsafe partial class Control :
         }
     }
 
+    internal void PaintPortableControlTreeDirect(Graphics graphics, Rectangle surfaceBounds)
+    {
+        ArgumentNullException.ThrowIfNull(graphics);
+        if (surfaceBounds.Width <= 0 || surfaceBounds.Height <= 0)
+        {
+            return;
+        }
+
+        PaintPortableControlTree(graphics, Point.Empty, surfaceBounds);
+    }
+
     private void PaintPortableControlTree(Graphics graphics, Point absoluteLocation, Rectangle surfaceClip)
     {
         if (!Visible || _width <= 0 || _height <= 0)

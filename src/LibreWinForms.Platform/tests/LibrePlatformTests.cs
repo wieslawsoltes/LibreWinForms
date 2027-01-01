@@ -53,6 +53,117 @@ public class LibrePlatformTests
     }
 
     [Fact]
+    public void PortablePaintHost_DispatchesRegisteredLogicalControlPaint()
+    {
+        nint receivedHandle = 0;
+        Rectangle receivedBounds = default;
+        LibrePortablePaintHost.RegisterControlDispatcher((nint handle, Graphics _, Rectangle bounds) =>
+        {
+            receivedHandle = handle;
+            receivedBounds = bounds;
+            return true;
+        });
+
+        try
+        {
+            using ILibreVectorRecordingSession? session = LibreVectorGraphicsBridge.TryCreateSession(120, 80);
+            session.Should().NotBeNull();
+            Rectangle expected = new(0, 0, 120, 80);
+            LibrePortablePaintHost.TryPaintControl(0, session!.Graphics, expected).Should().BeFalse();
+            LibrePortablePaintHost.TryPaintControl((nint)0x55, session.Graphics, expected).Should().BeTrue();
+            receivedHandle.Should().Be((nint)0x55);
+            receivedBounds.Should().Be(expected);
+        }
+        finally
+        {
+            LibrePortablePaintHost.RegisterControlDispatcher(null);
+        }
+    }
+
+    [Fact]
+    public void VectorGraphicsBridge_PushClipWithTransform_DoesNotDoubleTransformSubsequentDraws()
+    {
+        using ILibreVectorRecordingSession? session = LibreVectorGraphicsBridge.TryCreateSession(200, 200);
+        session.Should().NotBeNull();
+
+        Graphics g = session!.Graphics;
+        g.TranslateTransform(40f, 30f);
+        g.SetClip(new Rectangle(5, 6, 50, 20));
+        g.FillRectangle(Brushes.Black, 10, 12, 8, 9);
+
+        RecordingVectorSink sink = new();
+        session.ReplayTo(sink).Should().BeTrue();
+
+        sink.Clips.Should().Contain(clip =>
+            MathF.Abs(clip.X - 45f) < 0.01f
+            && MathF.Abs(clip.Y - 36f) < 0.01f
+            && MathF.Abs(clip.Width - 50f) < 0.01f
+            && MathF.Abs(clip.Height - 20f) < 0.01f);
+
+        // DrawRect must be emitted at root coordinates (40+10, 30+12) = (50, 42) with no cumulative
+        // transform leaked from PushClip (which would have doubled translation to (90, 72)).
+        sink.EffectiveRects.Should().Contain(rect =>
+            MathF.Abs(rect.X - 50f) < 0.01f
+            && MathF.Abs(rect.Y - 42f) < 0.01f
+            && MathF.Abs(rect.Width - 8f) < 0.01f
+            && MathF.Abs(rect.Height - 9f) < 0.01f);
+    }
+
+    private sealed class RecordingVectorSink : ILibreVectorDrawSink
+    {
+        private readonly Stack<(float Tx, float Ty)> _transforms = new();
+        private readonly Stack<bool> _isTransformPush = new();
+        private (float Tx, float Ty) _currentTransform;
+
+        public List<RectangleF> Clips { get; } = [];
+        public List<RectangleF> EffectiveRects { get; } = [];
+
+        public void DrawRect(float x, float y, float width, float height, float rx, float ry, uint fillRgba8, uint strokeRgba8, float strokeWidth)
+            => EffectiveRects.Add(new RectangleF(x + _currentTransform.Tx, y + _currentTransform.Ty, width, height));
+
+        public void DrawLinearGradientRect(float x, float y, float width, float height, float rx, float ry, float x0, float y0, float x1, float y1, ReadOnlySpan<LibreVectorGradientStop> stops) { }
+        public void DrawRadialGradientRect(float x, float y, float width, float height, float rx, float ry, float centerX, float centerY, float originX, float originY, float radiusX, float radiusY, ReadOnlySpan<LibreVectorGradientStop> stops, LibreVectorGradientSpread spread) { }
+        public void DrawEllipse(float centerX, float centerY, float radiusX, float radiusY, uint fillRgba8, uint strokeRgba8, float strokeWidth) { }
+        public void DrawLine(float x1, float y1, float x2, float y2, uint strokeRgba8, float strokeWidth, LibreVectorLineCap cap) { }
+        public void DrawPath(ReadOnlySpan<LibreVectorPathVerb> verbs, ReadOnlySpan<float> coords, LibreVectorFillRule fillRule, uint fillRgba8, uint strokeRgba8, float strokeWidth, LibreVectorLineCap cap, LibreVectorLineJoin join, float miterLimit, float dashOffset, ReadOnlySpan<float> dashes) { }
+        public void DrawLinearGradientPath(ReadOnlySpan<LibreVectorPathVerb> verbs, ReadOnlySpan<float> coords, LibreVectorFillRule fillRule, float x0, float y0, float x1, float y1, ReadOnlySpan<LibreVectorGradientStop> stops, LibreVectorGradientSpread spread) { }
+        public void DrawRadialGradientPath(ReadOnlySpan<LibreVectorPathVerb> verbs, ReadOnlySpan<float> coords, LibreVectorFillRule fillRule, float centerX, float centerY, float originX, float originY, float radiusX, float radiusY, ReadOnlySpan<LibreVectorGradientStop> stops, LibreVectorGradientSpread spread) { }
+        public void DrawText(float x, float baselineY, ReadOnlySpan<char> text, float fontSize, uint rgba8, float maxWidth, ReadOnlySpan<char> family, uint weight, uint slant) { }
+        public void DrawPositionedGlyphRun(object fontCacheKey, ReadOnlySpan<byte> fontBytes, uint faceIndex, float fontSize, ReadOnlySpan<ushort> glyphIds, ReadOnlySpan<float> advances, ReadOnlySpan<float> offsetsXy, float baselineX, float baselineY, uint rgba8) { }
+        public void DrawTexture(object textureCacheKey, uint textureGeneration, int width, int height, Func<byte[]> readRgbaPixels, float srcX, float srcY, float srcWidth, float srcHeight, float dstX, float dstY, float dstWidth, float dstHeight, float opacity) { }
+
+        public void PushClipRect(float x, float y, float width, float height, float rx = 0f, float ry = 0f)
+        {
+            Clips.Add(new RectangleF(x + _currentTransform.Tx, y + _currentTransform.Ty, width, height));
+            _isTransformPush.Push(false);
+        }
+
+        public void PushClipPath(ReadOnlySpan<LibreVectorPathVerb> verbs, ReadOnlySpan<float> coords, LibreVectorFillRule fillRule)
+            => _isTransformPush.Push(false);
+
+        public void PushTransform(float m11, float m12, float m21, float m22, float m31, float m32)
+        {
+            _transforms.Push(_currentTransform);
+            _currentTransform = (_currentTransform.Tx + m31, _currentTransform.Ty + m32);
+            _isTransformPush.Push(true);
+        }
+
+        public void PushOpacity(float opacity) => _isTransformPush.Push(false);
+        public void PushBlendMode(uint blendMode) => _isTransformPush.Push(false);
+
+        public void Pop(uint count = 1u)
+        {
+            for (uint i = 0; i < count && _isTransformPush.Count > 0; i++)
+            {
+                if (_isTransformPush.Pop() && _transforms.Count > 0)
+                {
+                    _currentTransform = _transforms.Pop();
+                }
+            }
+        }
+    }
+
+    [Fact]
     public void Constructor_RejectsMissingFocusedService()
     {
         TestServices test = new();
