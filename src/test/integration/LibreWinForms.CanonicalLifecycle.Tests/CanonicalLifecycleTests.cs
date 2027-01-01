@@ -3816,10 +3816,13 @@ public partial class CanonicalLifecycleTests
                 Color.FromArgb(255, 255, 255, 255),
             ];
             byte[] dib = BuildDibPayload(2, 2, alphaPixels, [false, false, false, true]);
-            using (MemoryStream stream = new(BuildCursorContainer(dib, 2, 2), writable: false))
+            byte[] pointing = BuildCursorContainer(dib, 2, 2);
+            pointing[10] = 1; // The place that points, in the directory entry.
+            using (MemoryStream stream = new(pointing, writable: false))
             using (Cursor cursor = new(stream))
             using (Bitmap target = new(2, 2))
             {
+                cursor.HotSpot.Should().Be(new Point(1, 0));
                 using (Graphics graphics = Graphics.FromImage(target))
                 {
                     cursor.Draw(graphics, new Rectangle(0, 0, 2, 2));

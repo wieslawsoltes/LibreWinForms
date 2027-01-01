@@ -32,6 +32,7 @@ public sealed class Cursor : IDisposable, ISerializable, IHandle<HICON>, IHandle
 #if LIBREWINFORMS_PORTABLE
     private readonly LibreCursorShape? _portableShape;
     private readonly Bitmap? _portableBitmap;
+    private readonly Point _portableHotSpot;
     private bool _portableDisposed;
     [ThreadStatic]
     private static Cursor? s_portableCurrent;
@@ -148,7 +149,7 @@ public sealed class Cursor : IDisposable, ISerializable, IHandle<HICON>, IHandle
         _freeHandle = true;
 #endif
 #if LIBREWINFORMS_PORTABLE
-        _portableBitmap = PortableCursorDecoder.Decode(_cursorData);
+        _portableBitmap = PortableCursorDecoder.Decode(_cursorData, out _portableHotSpot);
 #else
         LoadPicture(
             new ComManagedStream(new MemoryStream(_cursorData)),
@@ -186,7 +187,7 @@ public sealed class Cursor : IDisposable, ISerializable, IHandle<HICON>, IHandle
 #endif
 
 #if LIBREWINFORMS_PORTABLE
-        _portableBitmap = PortableCursorDecoder.Decode(_cursorData);
+        _portableBitmap = PortableCursorDecoder.Decode(_cursorData, out _portableHotSpot);
 #else
         // stream.CopyTo causes both streams to advance. So reset it for LoadPicture.
         memoryStream.Position = 0;
@@ -292,6 +293,25 @@ public sealed class Cursor : IDisposable, ISerializable, IHandle<HICON>, IHandle
     {
         get
         {
+#if LIBREWINFORMS_PORTABLE
+            ObjectDisposedException.ThrowIf(_portableDisposed, this);
+            if (_portableBitmap is not null)
+            {
+                return _portableHotSpot;
+            }
+
+            // The system draws these; Windows' own pictures of them are 32 pixels wide and point with these places.
+            if (_portableShape is { } shape)
+            {
+                return shape switch
+                {
+                    LibreCursorShape.Arrow or LibreCursorShape.AppStarting or LibreCursorShape.Help => Point.Empty,
+                    LibreCursorShape.Hand => new Point(6, 0),
+                    LibreCursorShape.UpArrow => new Point(Size.Width / 2, 0),
+                    _ => new Point(Size.Width / 2, Size.Height / 2),
+                };
+            }
+#endif
             using ICONINFO info = PInvokeCore.GetIconInfo(this);
             return new Point((int)info.xHotspot, (int)info.yHotspot);
         }
