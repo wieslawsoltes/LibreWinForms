@@ -46,7 +46,8 @@ for package_id in "${package_ids[@]}"; do
     echo "${package_file} does not declare version ${bridge_version}." >&2
     exit 1
   fi
-  if ! grep -qF "url=\"https://github.com/wieslawsoltes/wpf\" commit=\"${bridge_commit}\"" <<<"${nuspec}"; then
+  if ! grep -qF 'url="https://github.com/wieslawsoltes/wpf"' <<<"${nuspec}" \
+    || ! grep -qF "commit=\"${bridge_commit}\"" <<<"${nuspec}"; then
     echo "${package_file} does not record LibreWPF commit ${bridge_commit}." >&2
     exit 1
   fi
