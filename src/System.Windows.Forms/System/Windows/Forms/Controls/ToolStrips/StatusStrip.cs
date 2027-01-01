@@ -168,11 +168,15 @@ public partial class StatusStrip : ToolStrip
                     return true;  // we don't care about the state of VS.
                 }
 
+#if LIBREWINFORMS_PORTABLE
+                return TopLevelControlInternal is Form { WindowState: not FormWindowState.Maximized };
+#else
                 HWND rootHwnd = PInvoke.GetAncestor(this, GET_ANCESTOR_FLAGS.GA_ROOT);
                 if (!rootHwnd.IsNull)
                 {
                     return !PInvoke.IsZoomed(rootHwnd);
                 }
+#endif
             }
 
             return false;
