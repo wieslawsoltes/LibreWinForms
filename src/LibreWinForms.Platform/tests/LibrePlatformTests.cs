@@ -25,6 +25,34 @@ public class LibrePlatformTests
     }
 
     [Fact]
+    public void PortableInputHost_DispatchesRegisteredLogicalControlInput()
+    {
+        nint receivedHandle = 0;
+        LibreInputEvent receivedEvent = default;
+        LibrePortableInputHost.RegisterControlDispatcher((nint handle, in LibreInputEvent ev) =>
+        {
+            receivedHandle = handle;
+            receivedEvent = ev;
+            return true;
+        });
+
+        LibreInputEvent input = new(
+            LibreInputEventKind.PointerDown,
+            123,
+            LibreInputModifiers.Control,
+            LibreKey.Unknown,
+            null,
+            new LibrePoint(14, 28),
+            default,
+            LibrePointerButton.Primary);
+
+        LibrePortableInputHost.TryDispatchControlInput(0, in input).Should().BeFalse();
+        LibrePortableInputHost.TryDispatchControlInput((nint)0x42, in input).Should().BeTrue();
+        receivedHandle.Should().Be((nint)0x42);
+        receivedEvent.Should().Be(input);
+    }
+
+    [Fact]
     public void Constructor_RejectsMissingFocusedService()
     {
         TestServices test = new();

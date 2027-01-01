@@ -241,3 +241,32 @@ public readonly record struct LibreNativeScrollMetadata(
             throw new ArgumentException("Invalid AppKit scroll phases.");
     }
 }
+
+/// <summary>Dispatches a normalized portable input event to a logical WinForms control handle.</summary>
+public delegate bool LibrePortableInputDispatcher(nint handle, in LibreInputEvent inputEvent);
+
+/// <summary>
+/// Typed process bridge allowing embedded hosts (such as <c>WindowsFormsHost</c>) to route normalized
+/// portable input into a hosted logical WinForms control without reflection or extra friend-assembly exposure.
+/// </summary>
+public static class LibrePortableInputHost
+{
+    private static LibrePortableInputDispatcher? s_dispatcher;
+
+    public static void RegisterControlDispatcher(LibrePortableInputDispatcher dispatcher)
+    {
+        ArgumentNullException.ThrowIfNull(dispatcher);
+        Volatile.Write(ref s_dispatcher, dispatcher);
+    }
+
+    public static bool TryDispatchControlInput(nint handle, in LibreInputEvent inputEvent)
+    {
+        if (handle == 0)
+        {
+            return false;
+        }
+
+        LibrePortableInputDispatcher? dispatcher = Volatile.Read(ref s_dispatcher);
+        return dispatcher is not null && dispatcher(handle, in inputEvent);
+    }
+}

@@ -150,20 +150,39 @@ public static class ProGpuPlatform
             new ProGpuClipboardService(dispatcher));
     }
 
-    public static void Register() => LibrePlatform.Register(CreateServices());
+    public static void Register() => RegisterCore(CreateServices);
 
     public static void Register(bool enableNativeModalSessions)
-        => LibrePlatform.Register(CreateServices(enableNativeModalSessions));
+        => RegisterCore(() => CreateServices(enableNativeModalSessions));
 
     public static void Register(bool enableNativeModalSessions, WgpuDx12CompilerOptions? dx12CompilerOptions)
-        => LibrePlatform.Register(CreateServices(enableNativeModalSessions, dx12CompilerOptions));
+        => RegisterCore(() => CreateServices(enableNativeModalSessions, dx12CompilerOptions));
 
     public static void Register(ILibreDesktopCaptureService desktopCapture)
-        => LibrePlatform.Register(CreateServices(desktopCapture));
+        => RegisterCore(() => CreateServices(desktopCapture));
 
     public static void Register(
         ILibreDesktopCaptureService desktopCapture,
         ILibreNativeFontInteropService nativeFonts,
         ILibreNativeGraphicsInteropService nativeGraphics)
-        => LibrePlatform.Register(CreateServices(desktopCapture, nativeFonts, nativeGraphics));
+        => RegisterCore(() => CreateServices(desktopCapture, nativeFonts, nativeGraphics));
+
+    private static void RegisterCore(Func<LibrePlatformServices> createServices)
+    {
+        if (LibrePlatform.IsRegistered)
+        {
+            throw new InvalidOperationException("A LibreWinForms platform backend is already registered.");
+        }
+
+        LibrePlatformServices services = createServices();
+        try
+        {
+            LibrePlatform.Register(services);
+        }
+        catch
+        {
+            services.Dispose();
+            throw;
+        }
+    }
 }
