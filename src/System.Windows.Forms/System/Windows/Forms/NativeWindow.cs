@@ -550,6 +550,7 @@ public unsafe partial class NativeWindow : MarshalByRefObject, IWin32Window, IHa
             }
             else
             {
+                EnsurePortableInputDispatcherRegistered();
                 _portableHandle = services.Handles.Allocate(this, LibreHandleKind.LogicalControl);
             }
 
@@ -1619,4 +1620,27 @@ public unsafe partial class NativeWindow : MarshalByRefObject, IWin32Window, IHa
 
     protected virtual void WmDpiChangedBeforeParent(ref Message m)
     { }
+
+#if LIBREWINFORMS_PORTABLE
+    private static int s_portableInputDispatcherRegistered;
+
+    private static void EnsurePortableInputDispatcherRegistered()
+    {
+        if (Interlocked.Exchange(ref s_portableInputDispatcherRegistered, 1) != 0)
+        {
+            return;
+        }
+
+        LibrePortableInputHost.RegisterControlDispatcher(static (nint handle, in LibreInputEvent inputEvent) =>
+        {
+            if (Control.FromHandle(handle) is { IsDisposed: false } control)
+            {
+                control.DispatchPortableInput(in inputEvent);
+                return true;
+            }
+
+            return false;
+        });
+    }
+#endif
 }
