@@ -259,9 +259,80 @@ public class DesignSurface : IDisposable, IServiceProvider
         ArgumentNullException.ThrowIfNull(component);
         ObjectDisposedException.ThrowIf(_host is null, this);
 
-        return rootDesigner
+        IDesigner? designer = rootDesigner
             ? TypeDescriptor.CreateDesigner(component, typeof(IRootDesigner)) as IRootDesigner
             : TypeDescriptor.CreateDesigner(component, typeof(IDesigner));
+
+        return designer ?? TryCreateLocalDesigner(component, rootDesigner);
+    }
+
+    private static IDesigner? TryCreateLocalDesigner(IComponent component, bool rootDesigner)
+    {
+        Type targetBaseType = rootDesigner ? typeof(IRootDesigner) : typeof(IDesigner);
+        string? targetBaseFullName = targetBaseType.FullName;
+        AttributeCollection attributes = TypeDescriptor.GetAttributes(component);
+
+        for (int i = 0; i < attributes.Count; i++)
+        {
+            if (attributes[i] is not DesignerAttribute da || string.IsNullOrWhiteSpace(da.DesignerTypeName))
+            {
+                continue;
+            }
+
+            if (!MatchesDesignerBaseType(da.DesignerBaseTypeName, targetBaseFullName))
+            {
+                continue;
+            }
+
+            Type? designerType = ResolveDesignerType(da.DesignerTypeName);
+            if (designerType is null || !targetBaseType.IsAssignableFrom(designerType))
+            {
+                continue;
+            }
+
+            try
+            {
+                if (Activator.CreateInstance(designerType, nonPublic: true) is IDesigner created)
+                {
+                    return created;
+                }
+            }
+            catch
+            {
+                // Continue searching fallback DesignerAttributes on base types.
+            }
+        }
+
+        return null;
+    }
+
+    private static bool MatchesDesignerBaseType(string? baseTypeName, string? targetFullName)
+    {
+        if (string.IsNullOrWhiteSpace(baseTypeName) || string.IsNullOrEmpty(targetFullName))
+        {
+            return false;
+        }
+
+        int commaIndex = baseTypeName.IndexOf(',');
+        ReadOnlySpan<char> fullName = commaIndex >= 0
+            ? baseTypeName.AsSpan(0, commaIndex).Trim()
+            : baseTypeName.AsSpan().Trim();
+        return fullName.Equals(targetFullName.AsSpan(), StringComparison.Ordinal);
+    }
+
+    private static Type? ResolveDesignerType(string designerTypeName)
+    {
+        Type? resolved = Type.GetType(designerTypeName, throwOnError: false);
+        if (resolved is not null)
+        {
+            return resolved;
+        }
+
+        int commaIndex = designerTypeName.IndexOf(',');
+        string typeName = commaIndex >= 0
+            ? designerTypeName[..commaIndex].Trim()
+            : designerTypeName.Trim();
+        return typeof(DesignSurface).Assembly.GetType(typeName, throwOnError: false);
     }
 
     /// <summary>

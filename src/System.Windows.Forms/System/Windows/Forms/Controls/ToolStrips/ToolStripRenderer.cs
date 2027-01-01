@@ -1184,13 +1184,54 @@ public abstract class ToolStripRenderer
     {
         ArgumentNullException.ThrowIfNull(normalImage);
 
+        Size size = normalImage.Size;
+        Bitmap disabledBitmap = new(size.Width, size.Height, PixelFormat.Format32bppArgb);
+
+#if LIBREWINFORMS_PORTABLE
+        if (normalImage is Bitmap sourceBitmap)
+        {
+            ColorMatrix matrix = DisabledImageColorMatrix;
+            int width = Math.Min(size.Width, sourceBitmap.Width);
+            int height = Math.Min(size.Height, sourceBitmap.Height);
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    Color c = sourceBitmap.GetPixel(x, y);
+                    if (c.A == 0)
+                    {
+                        continue;
+                    }
+
+                    float r = c.R / 255f;
+                    float g = c.G / 255f;
+                    float b = c.B / 255f;
+                    float a = c.A / 255f;
+
+                    float outR = r * matrix.Matrix00 + g * matrix.Matrix10 + b * matrix.Matrix20 + a * matrix.Matrix30 + matrix.Matrix40;
+                    float outG = r * matrix.Matrix01 + g * matrix.Matrix11 + b * matrix.Matrix21 + a * matrix.Matrix31 + matrix.Matrix41;
+                    float outB = r * matrix.Matrix02 + g * matrix.Matrix12 + b * matrix.Matrix22 + a * matrix.Matrix32 + matrix.Matrix42;
+                    float outA = r * matrix.Matrix03 + g * matrix.Matrix13 + b * matrix.Matrix23 + a * matrix.Matrix33 + matrix.Matrix43;
+
+                    disabledBitmap.SetPixel(
+                        x,
+                        y,
+                        Color.FromArgb(
+                            Math.Clamp((int)MathF.Round(outA * 255f), 0, 255),
+                            Math.Clamp((int)MathF.Round(outR * 255f), 0, 255),
+                            Math.Clamp((int)MathF.Round(outG * 255f), 0, 255),
+                            Math.Clamp((int)MathF.Round(outB * 255f), 0, 255)));
+                }
+            }
+
+            return disabledBitmap;
+        }
+#endif
+
         imgAttrib ??= new ImageAttributes();
 
         imgAttrib.ClearColorKey();
         imgAttrib.SetColorMatrix(DisabledImageColorMatrix);
-
-        Size size = normalImage.Size;
-        Bitmap disabledBitmap = new(size.Width, size.Height);
 
         using (Graphics graphics = Graphics.FromImage(disabledBitmap))
         {

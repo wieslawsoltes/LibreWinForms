@@ -257,6 +257,37 @@ public interface ILibreVectorRecordingSession : IDisposable
 }
 
 /// <summary>
+/// Callback invoked by portable host integrations (such as WPF <c>WindowsFormsHost</c>) to paint
+/// a hosted WinForms control subtree directly into a caller-supplied <see cref="Graphics"/>
+/// without intermediate bitmap allocation or GPU readback.
+/// </summary>
+public delegate bool LibrePortableControlPaintDispatcher(nint handle, Graphics graphics, Rectangle surfaceBounds);
+
+/// <summary>
+/// Process-wide hook enabling host integrations to render logical portable WinForms controls
+/// directly into an <see cref="ILibreVectorRecordingSession"/> <see cref="Graphics"/>.
+/// </summary>
+public static class LibrePortablePaintHost
+{
+    private static LibrePortableControlPaintDispatcher? s_controlDispatcher;
+
+    public static void RegisterControlDispatcher(LibrePortableControlPaintDispatcher? dispatcher)
+        => Volatile.Write(ref s_controlDispatcher, dispatcher);
+
+    public static bool TryPaintControl(nint handle, Graphics graphics, Rectangle surfaceBounds)
+    {
+        ArgumentNullException.ThrowIfNull(graphics);
+        if (handle == 0)
+        {
+            return false;
+        }
+
+        LibrePortableControlPaintDispatcher? dispatcher = Volatile.Read(ref s_controlDispatcher);
+        return dispatcher is not null && dispatcher(handle, graphics, surfaceBounds);
+    }
+}
+
+/// <summary>
 /// Creates direct vector <see cref="Graphics"/> recording sessions when the ProGPU portable
 /// <c>System.Drawing.Common</c> assembly is active, eliminating intermediate bitmap rasterization.
 /// </summary>
@@ -452,14 +483,7 @@ internal sealed class ProGpuVectorRecordingSession : ILibreVectorRecordingSessio
 
                     case RenderCommandType.PushClip:
                     {
-                        uint pushed = 0u;
-                        if (PushIfNonIdentityTransform(sink, in cmd.Transform))
-                        {
-                            pushed++;
-                        }
-
-                        sink.PushClipRect(cmd.Rect.X, cmd.Rect.Y, cmd.Rect.Width, cmd.Rect.Height);
-                        pushed++;
+                        uint pushed = EmitClipRect(sink, cmd.Rect, in cmd.Transform);
                         (scopePopCounts ??= new Stack<uint>(8)).Push(pushed);
                         openScopes += pushed;
                         break;
@@ -471,17 +495,9 @@ internal sealed class ProGpuVectorRecordingSession : ILibreVectorRecordingSessio
 
                     case RenderCommandType.PushGeometryClip:
                     {
-                        uint pushed = 0u;
-                        if (PushIfNonIdentityTransform(sink, in cmd.Transform))
-                        {
-                            pushed++;
-                        }
-
-                        if (cmd.Path is not null)
-                        {
-                            pushed += EmitClipGeometry(sink, cmd.Path);
-                        }
-
+                        uint pushed = cmd.Path is not null
+                            ? EmitClipGeometry(sink, cmd.Path, in cmd.Transform)
+                            : 0u;
                         (scopePopCounts ??= new Stack<uint>(8)).Push(pushed);
                         openScopes += pushed;
                         break;
@@ -1505,17 +1521,81 @@ internal sealed class ProGpuVectorRecordingSession : ILibreVectorRecordingSessio
         return raw;
     }
 
-    private uint EmitClipGeometry(ILibreVectorDrawSink sink, PathGeometry path)
+    private uint EmitClipRect(ILibreVectorDrawSink sink, Rect rect, in Matrix4x4 transform)
+    {
+        if (IsIdentity2D(in transform))
+        {
+            sink.PushClipRect(rect.X, rect.Y, rect.Width, rect.Height);
+            return 1u;
+        }
+
+        if (MathF.Abs(transform.M12) < 1e-6f && MathF.Abs(transform.M21) < 1e-6f)
+        {
+            float x0 = rect.X * transform.M11 + transform.M41;
+            float y0 = rect.Y * transform.M22 + transform.M42;
+            float x1 = (rect.X + rect.Width) * transform.M11 + transform.M41;
+            float y1 = (rect.Y + rect.Height) * transform.M22 + transform.M42;
+            float minX = MathF.Min(x0, x1);
+            float minY = MathF.Min(y0, y1);
+            sink.PushClipRect(minX, minY, MathF.Abs(x1 - x0), MathF.Abs(y1 - y0));
+            return 1u;
+        }
+
+        _verbsScratch.Clear();
+        _coordsScratch.Clear();
+        float rx0 = rect.X;
+        float ry0 = rect.Y;
+        float rx1 = rect.X + rect.Width;
+        float ry1 = rect.Y + rect.Height;
+        _verbsScratch.Add(LibreVectorPathVerb.MoveTo);
+        AppendTransformedPoint(rx0, ry0, in transform);
+        _verbsScratch.Add(LibreVectorPathVerb.LineTo);
+        AppendTransformedPoint(rx1, ry0, in transform);
+        _verbsScratch.Add(LibreVectorPathVerb.LineTo);
+        AppendTransformedPoint(rx1, ry1, in transform);
+        _verbsScratch.Add(LibreVectorPathVerb.LineTo);
+        AppendTransformedPoint(rx0, ry1, in transform);
+        _verbsScratch.Add(LibreVectorPathVerb.Close);
+        sink.PushClipPath(
+            System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_verbsScratch),
+            System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_coordsScratch),
+            LibreVectorFillRule.NonZero);
+        return 1u;
+    }
+
+    private void AppendTransformedPoint(float x, float y, in Matrix4x4 transform)
+    {
+        _coordsScratch.Add(x * transform.M11 + y * transform.M21 + transform.M41);
+        _coordsScratch.Add(x * transform.M12 + y * transform.M22 + transform.M42);
+    }
+
+    private uint EmitClipGeometry(ILibreVectorDrawSink sink, PathGeometry path, in Matrix4x4 transform)
     {
         if (path.IsCombined && path.Op == (int)PathBooleanOperation.Intersect && path.PathA is not null && path.PathB is not null)
         {
-            uint a = EmitClipGeometry(sink, path.PathA);
-            uint b = EmitClipGeometry(sink, path.PathB);
+            uint a = EmitClipGeometry(sink, path.PathA, in transform);
+            uint b = EmitClipGeometry(sink, path.PathB, in transform);
             return a + b;
         }
 
-        if (TryExtractAxisAlignedRoundedRect(path, out float x, out float y, out float w, out float h, out float rx, out float ry))
+        bool isIdentity = IsIdentity2D(in transform);
+        if (TryExtractAxisAlignedRoundedRect(path, out float x, out float y, out float w, out float h, out float rx, out float ry)
+            && (isIdentity || (MathF.Abs(transform.M12) < 1e-6f && MathF.Abs(transform.M21) < 1e-6f)))
         {
+            if (!isIdentity)
+            {
+                float x0 = x * transform.M11 + transform.M41;
+                float y0 = y * transform.M22 + transform.M42;
+                float x1 = (x + w) * transform.M11 + transform.M41;
+                float y1 = (y + h) * transform.M22 + transform.M42;
+                x = MathF.Min(x0, x1);
+                y = MathF.Min(y0, y1);
+                w = MathF.Abs(x1 - x0);
+                h = MathF.Abs(y1 - y0);
+                rx *= MathF.Abs(transform.M11);
+                ry *= MathF.Abs(transform.M22);
+            }
+
             sink.PushClipRect(x, y, w, h, rx, ry);
             return 1u;
         }
@@ -1523,6 +1603,17 @@ internal sealed class ProGpuVectorRecordingSession : ILibreVectorRecordingSessio
         if (!PopulatePathBuffers(path))
         {
             return 0u;
+        }
+
+        if (!isIdentity)
+        {
+            for (int i = 0; i + 1 < _coordsScratch.Count; i += 2)
+            {
+                float px = _coordsScratch[i];
+                float py = _coordsScratch[i + 1];
+                _coordsScratch[i] = px * transform.M11 + py * transform.M21 + transform.M41;
+                _coordsScratch[i + 1] = px * transform.M12 + py * transform.M22 + transform.M42;
+            }
         }
 
         LibreVectorFillRule fillRule = path.FillRule == FillRule.EvenOdd

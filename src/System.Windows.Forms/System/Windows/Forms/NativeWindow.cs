@@ -1641,6 +1641,17 @@ public unsafe partial class NativeWindow : MarshalByRefObject, IWin32Window, IHa
 
             return false;
         });
+
+        LibrePortablePaintHost.RegisterControlDispatcher(static (nint handle, System.Drawing.Graphics graphics, System.Drawing.Rectangle surfaceBounds) =>
+        {
+            if (Control.FromHandle(handle) is { IsDisposed: false } control)
+            {
+                control.PaintPortableControlTreeDirect(graphics, surfaceBounds);
+                return true;
+            }
+
+            return false;
+        });
     }
 #endif
 }

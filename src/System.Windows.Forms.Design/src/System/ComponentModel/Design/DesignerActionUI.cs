@@ -423,6 +423,11 @@ internal partial class DesignerActionUI : IDisposable
     /// </summary>
     private void OnInvokedDesignerActionChanged(object sender, DesignerActionListsChangedEventArgs e)
     {
+        if (_selectionService is null || _designerActionAdorner is null)
+        {
+            return;
+        }
+
         DesignerActionGlyph? g = null;
         if (e.ChangeType == DesignerActionListsChangedType.ActionListsAdded)
         {

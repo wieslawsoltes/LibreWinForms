@@ -280,6 +280,19 @@ public sealed partial class BehaviorService
         ///  for appropriate actions. Note that Paint and HitTest messages are correctly parsed and translated
         ///  to AdornerWindow coords.
         /// </summary>
+#if LIBREWINFORMS_PORTABLE
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            _behaviorService.PropagatePaint(e);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs pevent)
+        {
+            // AdornerWindow is a transparent overlay over DesignerFrame; do not erase hosted controls.
+        }
+#endif
+
         protected override unsafe void WndProc(ref Message m)
         {
             // special test hooks

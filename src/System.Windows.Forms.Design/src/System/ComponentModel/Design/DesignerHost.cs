@@ -439,7 +439,9 @@ internal sealed partial class DesignerHost : Container, IDesignerLoaderHost2, ID
                 _loader.Dispose();
                 Unload();
             }
-
+        }
+        finally
+        {
             if (_surface is not null)
             {
                 _designerEventService?.ActiveDesignerChanged -= OnActiveDesignerChanged;
@@ -466,9 +468,7 @@ internal sealed partial class DesignerHost : Container, IDesignerLoaderHost2, ID
                     }
                 }
             }
-        }
-        finally
-        {
+
             _loader = null;
             _surface = null;
             _events.Dispose();

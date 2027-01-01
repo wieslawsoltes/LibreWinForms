@@ -50,8 +50,18 @@ public partial class CheckedListBox : ListBox
     private CheckedItemCollection? _checkedItemCollection;
     private CheckedIndexCollection? _checkedIndexCollection;
 
-    private static uint LBC_GETCHECKSTATE { get; } = PInvoke.RegisterWindowMessage("LBC_GETCHECKSTATE");
-    private static uint LBC_SETCHECKSTATE { get; } = PInvoke.RegisterWindowMessage("LBC_SETCHECKSTATE");
+    private static uint LBC_GETCHECKSTATE { get; } =
+#if LIBREWINFORMS_PORTABLE
+        0xC006;
+#else
+        PInvoke.RegisterWindowMessage("LBC_GETCHECKSTATE");
+#endif
+    private static uint LBC_SETCHECKSTATE { get; } =
+#if LIBREWINFORMS_PORTABLE
+        0xC007;
+#else
+        PInvoke.RegisterWindowMessage("LBC_SETCHECKSTATE");
+#endif
 
     /// <summary>
     ///  Creates a new CheckedListBox for the user.
