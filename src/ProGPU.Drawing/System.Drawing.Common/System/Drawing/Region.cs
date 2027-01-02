@@ -178,6 +178,7 @@ public sealed class Region : MarshalByRefObject, IDisposable
         {
             RegionExpressionKind.Empty => true,
             RegionExpressionKind.Infinite => false,
+            RegionExpressionKind.Rectangle => expression.Rectangle.Width <= 0f || expression.Rectangle.Height <= 0f,
             RegionExpressionKind.Geometry => !TryGetBounds(expression, out RectangleF bounds)
                 || bounds.Width <= 0f
                 || bounds.Height <= 0f,
@@ -208,6 +209,29 @@ public sealed class Region : MarshalByRefObject, IDisposable
     {
         ThrowIfDisposed();
         return _expression.Kind == RegionExpressionKind.Infinite;
+    }
+
+    internal bool TryGetSingleRectangle(out RectangleF rectangle)
+    {
+        ThrowIfDisposed();
+        if (_expression.Kind == RegionExpressionKind.Rectangle)
+        {
+            rectangle = _expression.Rectangle;
+            return true;
+        }
+        if (_expression.Kind == RegionExpressionKind.Empty)
+        {
+            rectangle = RectangleF.Empty;
+            return true;
+        }
+        if (TryGetExactRectangle(_expression, out Vector2 min, out Vector2 max))
+        {
+            rectangle = RectangleF.FromLTRB(min.X, min.Y, max.X, max.Y);
+            return true;
+        }
+
+        rectangle = RectangleF.Empty;
+        return false;
     }
 
     public bool IsVisible(int x, int y) => IsVisible((float)x, y);
@@ -354,11 +378,7 @@ public sealed class Region : MarshalByRefObject, IDisposable
     private static RegionExpression CreateRectangleExpression(RectangleF rectangle) =>
         rectangle.Width <= 0 || rectangle.Height <= 0 || !IsFinite(rectangle)
             ? RegionExpression.Empty
-            : CreateGeometryExpression(PrimitivePathGeometry.CreateRectangle(
-                rectangle.X,
-                rectangle.Y,
-                rectangle.Width,
-                rectangle.Height));
+            : RegionExpression.FromRectangle(rectangle);
 
     private static RegionExpression CreateGeometryExpression(PathGeometry geometry)
     {
@@ -432,6 +452,13 @@ public sealed class Region : MarshalByRefObject, IDisposable
     private static bool TryGetExactRectangle(
         RegionExpression expression, out Vector2 min, out Vector2 max)
     {
+        if (expression.Kind == RegionExpressionKind.Rectangle)
+        {
+            RectangleF r = expression.Rectangle;
+            min = new Vector2(r.Left, r.Top);
+            max = new Vector2(r.Right, r.Bottom);
+            return r.Width > 0f && r.Height > 0f;
+        }
         min = max = default;
         if (expression.Kind != RegionExpressionKind.Geometry ||
             expression.Geometry!.IsCombined || expression.Geometry.Figures.Count != 1)
@@ -494,11 +521,17 @@ public sealed class Region : MarshalByRefObject, IDisposable
         _expression = TransformExpression(_expression, ToMatrix4x4(transform));
     }
 
-    private static RegionExpression TransformExpression(RegionExpression expression, Matrix4x4 transform) =>
-        expression.Kind switch
+    private static RegionExpression TransformExpression(RegionExpression expression, Matrix4x4 transform)
+    {
+        if (transform.IsIdentity)
+        {
+            return expression;
+        }
+        return expression.Kind switch
         {
             RegionExpressionKind.Empty => expression,
             RegionExpressionKind.Infinite => expression,
+            RegionExpressionKind.Rectangle => TransformRectangleExpression(expression.Rectangle, transform),
             RegionExpressionKind.Geometry => RegionExpression.FromGeometry(
                 expression.Geometry!.CreateTransformed(transform)),
             RegionExpressionKind.Boolean => RegionExpression.FromBoolean(
@@ -507,6 +540,28 @@ public sealed class Region : MarshalByRefObject, IDisposable
                 expression.Operation),
             _ => throw new InvalidOperationException(),
         };
+    }
+
+    private static RegionExpression TransformRectangleExpression(RectangleF rect, Matrix4x4 transform)
+    {
+        // Fast path for pure scale + translation (no rotation/skew)
+        if (transform.M12 == 0f && transform.M21 == 0f)
+        {
+            float x1 = rect.Left * transform.M11 + transform.M41;
+            float y1 = rect.Top * transform.M22 + transform.M42;
+            float x2 = rect.Right * transform.M11 + transform.M41;
+            float y2 = rect.Bottom * transform.M22 + transform.M42;
+            float minX = MathF.Min(x1, x2);
+            float minY = MathF.Min(y1, y2);
+            float w = MathF.Max(x1, x2) - minX;
+            float h = MathF.Max(y1, y2) - minY;
+            return CreateRectangleExpression(new RectangleF(minX, minY, w, h));
+        }
+
+        return RegionExpression.FromGeometry(
+            PrimitivePathGeometry.CreateRectangle(rect.X, rect.Y, rect.Width, rect.Height)
+                .CreateTransformed(transform));
+    }
 
     private bool ContainsPoint(Vector2 point)
     {
@@ -536,6 +591,12 @@ public sealed class Region : MarshalByRefObject, IDisposable
             case RegionExpressionKind.Infinite:
                 contains = true;
                 return true;
+            case RegionExpressionKind.Rectangle:
+            {
+                RectangleF r = expression.Rectangle;
+                contains = point.X >= r.Left && point.X <= r.Right && point.Y >= r.Top && point.Y <= r.Bottom;
+                return true;
+            }
             case RegionExpressionKind.Geometry:
                 return PathGeometryHitTesting.TryContainsFill(
                     expression.Geometry,
@@ -575,6 +636,9 @@ public sealed class Region : MarshalByRefObject, IDisposable
             case RegionExpressionKind.Infinite:
                 bounds = InfiniteBounds;
                 return true;
+            case RegionExpressionKind.Rectangle:
+                bounds = expression.Rectangle;
+                return bounds.Width > 0f && bounds.Height > 0f;
             case RegionExpressionKind.Geometry:
                 if (expression.Geometry!.TryGetBounds(out Vector2 min, out Vector2 max))
                 {
@@ -696,6 +760,9 @@ public sealed class Region : MarshalByRefObject, IDisposable
             case RegionExpressionKind.Infinite:
                 AddEdges(InfiniteBounds, xs, ys);
                 return true;
+            case RegionExpressionKind.Rectangle:
+                AddEdges(expression.Rectangle, xs, ys);
+                return true;
             case RegionExpressionKind.Geometry:
                 if (!PrimitivePathGeometry.TryGetAxisAlignedRectangleBounds(
                     expression.Geometry!,
@@ -766,6 +833,11 @@ public sealed class Region : MarshalByRefObject, IDisposable
         expression.Kind switch
         {
             RegionExpressionKind.Empty => new PathGeometry(),
+            RegionExpressionKind.Rectangle => PrimitivePathGeometry.CreateRectangle(
+                expression.Rectangle.X,
+                expression.Rectangle.Y,
+                expression.Rectangle.Width,
+                expression.Rectangle.Height),
             RegionExpressionKind.Geometry => expression.Geometry!,
             RegionExpressionKind.Boolean => PathGeometry.CombineDeferred(
                 Lower(expression.Left!),
@@ -789,6 +861,18 @@ public sealed class Region : MarshalByRefObject, IDisposable
     {
         if (depth >= MaximumTreeDepth)
             throw new InvalidOperationException("Region expression exceeds the serialization depth limit.");
+
+        if (expression.Kind == RegionExpressionKind.Rectangle)
+        {
+            // Wire-compatible serialization as Geometry so RegionData format remains unchanged.
+            writer.Write((byte)RegionExpressionKind.Geometry);
+            WriteGeometry(writer, PrimitivePathGeometry.CreateRectangle(
+                expression.Rectangle.X,
+                expression.Rectangle.Y,
+                expression.Rectangle.Width,
+                expression.Rectangle.Height));
+            return;
+        }
 
         writer.Write((byte)expression.Kind);
         switch (expression.Kind)
@@ -1043,6 +1127,7 @@ public sealed class Region : MarshalByRefObject, IDisposable
         Infinite = 1,
         Geometry = 2,
         Boolean = 3,
+        Rectangle = 4,
     }
 
     private sealed class RegionExpression
@@ -1056,10 +1141,14 @@ public sealed class Region : MarshalByRefObject, IDisposable
         }
 
         public RegionExpressionKind Kind { get; }
+        public RectangleF Rectangle { get; private init; }
         public PathGeometry? Geometry { get; private init; }
         public RegionExpression? Left { get; private init; }
         public RegionExpression? Right { get; private init; }
         public PathBooleanOperation Operation { get; private init; }
+
+        public static RegionExpression FromRectangle(RectangleF rectangle) =>
+            new(RegionExpressionKind.Rectangle) { Rectangle = rectangle };
 
         public static RegionExpression FromGeometry(PathGeometry geometry) =>
             new(RegionExpressionKind.Geometry) { Geometry = geometry };

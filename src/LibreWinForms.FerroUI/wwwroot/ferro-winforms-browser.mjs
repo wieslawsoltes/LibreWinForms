@@ -58,12 +58,25 @@ export function attachFerroCanvas(canvasId, callbacks) {
   let running = true;
   let rafId = 0;
   let imageData = null;
+  let cachedRect = canvas.getBoundingClientRect();
+  let rectDirty = true;
+
+  function refreshRect() {
+    cachedRect = canvas.getBoundingClientRect();
+    rectDirty = false;
+  }
+
+  function markRectDirty() {
+    rectDirty = true;
+  }
 
   function syncSize() {
+    if (rectDirty) {
+      refreshRect();
+    }
     const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2);
-    const rect = canvas.getBoundingClientRect();
-    const w = Math.max(1, Math.round(rect.width * dpr));
-    const h = Math.max(1, Math.round(rect.height * dpr));
+    const w = Math.max(1, Math.round(cachedRect.width * dpr));
+    const h = Math.max(1, Math.round(cachedRect.height * dpr));
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
@@ -77,8 +90,10 @@ export function attachFerroCanvas(canvasId, callbacks) {
   }
 
   function relPos(e) {
-    const r = canvas.getBoundingClientRect();
-    return [e.clientX - r.left, e.clientY - r.top];
+    if (rectDirty) {
+      refreshRect();
+    }
+    return [e.clientX - cachedRect.left, e.clientY - cachedRect.top];
   }
 
   const onPointerMove = (e) => {
@@ -117,18 +132,23 @@ export function attachFerroCanvas(canvasId, callbacks) {
   canvas.addEventListener("wheel", onWheel, { passive: false });
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("keyup", onKeyUp);
-  window.addEventListener("resize", syncSize);
+  const onWindowResize = () => {
+    markRectDirty();
+    syncSize();
+  };
+  window.addEventListener("resize", onWindowResize);
+  window.addEventListener("scroll", markRectDirty, { passive: true, capture: true });
 
   let resizeObserver = null;
   if (typeof ResizeObserver !== "undefined") {
-    resizeObserver = new ResizeObserver(syncSize);
+    resizeObserver = new ResizeObserver(onWindowResize);
     resizeObserver.observe(canvas);
   }
   syncSize();
 
   function tick(ts) {
     if (!running) return;
-    syncSize();
+    if (rectDirty) syncSize();
     const frame = callbacks.onFrame?.(ts);
     if (!directGpu && ctx && frame && frame.length >= canvas.width * canvas.height * 4) {
       if (!imageData || imageData.width !== canvas.width || imageData.height !== canvas.height) {
@@ -152,7 +172,8 @@ export function attachFerroCanvas(canvasId, callbacks) {
       canvas.removeEventListener("wheel", onWheel);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
-      window.removeEventListener("resize", syncSize);
+      window.removeEventListener("resize", onWindowResize);
+      window.removeEventListener("scroll", markRectDirty, { capture: true });
     },
     presentRgba(bytes, w, h) {
       if (directGpu || !ctx || !bytes || w <= 0 || h <= 0) return;

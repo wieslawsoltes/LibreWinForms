@@ -1155,6 +1155,16 @@ public unsafe partial class NativeWindow : MarshalByRefObject, IWin32Window, IHa
         }
     }
 
+    internal void RequestPortableBoundsSync(LibreRectangle oldBounds, LibreRectangle newBounds)
+    {
+        if (_portableWindow is null)
+        {
+            return;
+        }
+
+        LibrePlatform.Current.Painting.RequestBoundsSync(_portableHandle, oldBounds, newBounds);
+    }
+
     internal System.Drawing.Graphics CreateGraphicsPortable(
         LibrePoint origin,
         LibreRectangle clipRectangle)

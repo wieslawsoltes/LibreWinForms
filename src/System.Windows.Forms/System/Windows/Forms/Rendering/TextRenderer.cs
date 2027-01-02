@@ -16,6 +16,65 @@ namespace System.Windows.Forms;
 public static class TextRenderer
 {
 #if LIBREWINFORMS_PORTABLE
+    [ThreadStatic]
+    private static PortableMeasureSurface? s_portableMeasureSurface;
+
+    [ThreadStatic]
+    private static Dictionary<PortableTextFontKey, Font>? s_portableTextFontCache;
+
+    private sealed class PortableMeasureSurface
+    {
+        public int Dpi;
+        public Bitmap Bitmap;
+        public Graphics Graphics;
+
+        public PortableMeasureSurface(int dpi)
+        {
+            Dpi = dpi;
+            Bitmap = new Bitmap(1, 1);
+            Bitmap.SetResolution(dpi, dpi);
+            Graphics = Graphics.FromImage(Bitmap);
+        }
+
+        public void EnsureDpi(int dpi)
+        {
+            if (Dpi == dpi)
+            {
+                return;
+            }
+
+            Graphics.Dispose();
+            Bitmap.Dispose();
+            Dpi = dpi;
+            Bitmap = new Bitmap(1, 1);
+            Bitmap.SetResolution(dpi, dpi);
+            Graphics = Graphics.FromImage(Bitmap);
+        }
+    }
+
+    private readonly record struct PortableTextFontKey(
+        string FamilyName,
+        float PixelSize,
+        FontStyle Style,
+        byte GdiCharSet,
+        bool GdiVerticalFont);
+
+    private static Graphics GetPortableMeasureGraphics(int dpi)
+    {
+        PortableMeasureSurface? surface = s_portableMeasureSurface;
+        if (surface is null)
+        {
+            surface = new PortableMeasureSurface(dpi);
+            s_portableMeasureSurface = surface;
+        }
+        else
+        {
+            surface.EnsureDpi(dpi);
+        }
+
+        return surface.Graphics;
+    }
+
     private static ILibreTextRendererService PortableTextRenderer
         => LibrePlatform.IsRegistered
             ? LibrePlatform.Current.TextRenderer
@@ -318,7 +377,7 @@ public static class TextRenderer
             return;
 
 #if LIBREWINFORMS_PORTABLE
-        using Font? realizedFont = CreatePortableTextFont(font);
+        Font? realizedFont = GetOrCreatePortableTextFont(font);
         DrawPortableText(
             GetPortableGraphics(dc),
             text.ToString(),
@@ -361,7 +420,7 @@ public static class TextRenderer
             return;
         }
 
-        using Font? realizedFont = CreatePortableTextFont(font);
+        Font? realizedFont = GetOrCreatePortableTextFont(font);
         DrawPortableText(
             e.GraphicsInternal,
             text,
@@ -563,11 +622,8 @@ public static class TextRenderer
             return Size.Empty;
 
 #if LIBREWINFORMS_PORTABLE
-        using Font? realizedFont = CreatePortableTextFont(font);
-        using Bitmap screen = new(1, 1);
-        int screenDpi = ScaleHelper.PortableScreenDpi;
-        screen.SetResolution(screenDpi, screenDpi);
-        using Graphics graphics = Graphics.FromImage(screen);
+        Font? realizedFont = GetOrCreatePortableTextFont(font);
+        Graphics graphics = GetPortableMeasureGraphics(ScaleHelper.PortableScreenDpi);
         return MeasurePortableText(
             graphics,
             text.ToString(),
@@ -595,7 +651,7 @@ public static class TextRenderer
             return Size.Empty;
 
 #if LIBREWINFORMS_PORTABLE
-        using Font? realizedFont = CreatePortableTextFont(font);
+        Font? realizedFont = GetOrCreatePortableTextFont(font);
         return MeasurePortableText(
             GetPortableGraphics(dc),
             text.ToString(),
@@ -676,6 +732,40 @@ public static class TextRenderer
         // host smoothing policy. Preserve that uncertainty in this new transport.
         if (ReferenceEquals(settings, DefaultLibreSystemSettingsService.Instance)) return null;
         return new(settings.FontSmoothingEnabled, settings.FontSmoothingType, settings.FontSmoothingContrast);
+    }
+
+    private static Font? GetOrCreatePortableTextFont(Font? font)
+    {
+        if (font is null)
+        {
+            return null;
+        }
+
+        float emSize = font.Unit is GraphicsUnit.Pixel or GraphicsUnit.Display or GraphicsUnit.World
+            ? font.Size
+            : ScaleHelper.InitialSystemDpi * font.SizeInPoints / 72f;
+        float ceilingSize = MathF.Ceiling(emSize);
+        if (font.Unit == GraphicsUnit.Pixel && font.Size == ceilingSize)
+        {
+            return font;
+        }
+
+        Dictionary<PortableTextFontKey, Font> cache = s_portableTextFontCache ??= new Dictionary<PortableTextFontKey, Font>(32);
+        PortableTextFontKey key = new(font.FontFamily.Name, ceilingSize, font.Style, font.GdiCharSet, font.GdiVerticalFont);
+        if (cache.TryGetValue(key, out Font? cached))
+        {
+            return cached;
+        }
+
+        if (cache.Count >= 64)
+        {
+            cache.Clear();
+        }
+
+        Font created = new(font.FontFamily, ceilingSize, font.Style,
+            GraphicsUnit.Pixel, font.GdiCharSet, font.GdiVerticalFont);
+        cache[key] = created;
+        return created;
     }
 
     private static Font? CreatePortableTextFont(Font? font)

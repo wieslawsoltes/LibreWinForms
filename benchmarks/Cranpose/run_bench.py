@@ -57,7 +57,7 @@ def default_executable(app: str, config: str) -> Path:
         for tfm in ("net11.0", "net10.0"):
             for candidate in [
                 base / tfm / f"PerfLibreWinForms{ext}",
-                *sorted((base / tfm).glob(f"*/PerfLibreWinForms{ext}")) if (base / tfm).exists() else [],
+                *(sorted((base / tfm).glob(f"*/PerfLibreWinForms{ext}")) if (base / tfm).exists() else []),
             ]:
                 if candidate.exists():
                     return candidate
@@ -67,7 +67,7 @@ def default_executable(app: str, config: str) -> Path:
         for tfm in ("net11.0", "net10.0"):
             for candidate in [
                 base / tfm / f"PerfLibreWinFormsFerroUI{ext}",
-                *sorted((base / tfm).glob(f"*/PerfLibreWinFormsFerroUI{ext}")) if (base / tfm).exists() else [],
+                *(sorted((base / tfm).glob(f"*/PerfLibreWinFormsFerroUI{ext}")) if (base / tfm).exists() else []),
             ]:
                 if candidate.exists():
                     return candidate

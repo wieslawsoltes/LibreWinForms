@@ -11729,6 +11729,30 @@ public unsafe partial class Control :
             raiseEvent: false);
     }
 
+    private void RequestPortableBoundsSyncPlace(Rectangle oldBounds, Rectangle newBounds)
+    {
+        if (ParentInternal is not { IsHandleCreated: true } parent)
+        {
+            return;
+        }
+
+        Control root = parent;
+        Padding insets = parent.PortableNonClientInsets;
+        int offsetX = insets.Left;
+        int offsetY = insets.Top;
+        while (root.ParentInternal is { } grandParent)
+        {
+            Padding parentInsets = grandParent.PortableNonClientInsets;
+            offsetX = checked(offsetX + root._x + parentInsets.Left);
+            offsetY = checked(offsetY + root._y + parentInsets.Top);
+            root = grandParent;
+        }
+
+        root._window.RequestPortableBoundsSync(
+            new LibreRectangle(checked(offsetX + oldBounds.X), checked(offsetY + oldBounds.Y), oldBounds.Width, oldBounds.Height),
+            new LibreRectangle(checked(offsetX + newBounds.X), checked(offsetY + newBounds.Y), newBounds.Width, newBounds.Height));
+    }
+
     // Windows repaints the parent where a child window appears, moves or goes. Nobody does it for a logical child.
     private void InvalidatePortablePlace(Rectangle bounds)
     {
@@ -11813,14 +11837,31 @@ public unsafe partial class Control :
             absoluteClip.Y - absoluteLocation.Y,
             absoluteClip.Width,
             absoluteClip.Height);
+        bool isOpaqueContent = BackColor.A == 255
+            && BackgroundImage is null
+            && !GetStyle(ControlStyles.SupportsTransparentBackColor)
+            && PortableNonClientInsets == Padding.Empty;
         using (ILibrePaintLayer layer = frame.OpenLayer(
             _window.PortableHandle,
             new LibreRectangle(absoluteBounds.X, absoluteBounds.Y, absoluteBounds.Width, absoluteBounds.Height),
-            new LibreRectangle(absoluteClip.X, absoluteClip.Y, absoluteClip.Width, absoluteClip.Height)))
+            new LibreRectangle(absoluteClip.X, absoluteClip.Y, absoluteClip.Width, absoluteClip.Height),
+            isOpaqueContent))
         {
             if (layer.Graphics is { } graphics)
             {
-                PaintPortableClientAndFrame(graphics, localClip);
+                Rectangle effectiveLocalClip = localClip;
+                if (layer.PartialLocalClipRectangle is { } partial)
+                {
+                    Rectangle narrowed = Rectangle.Intersect(
+                        localClip,
+                        new Rectangle(partial.X, partial.Y, partial.Width, partial.Height));
+                    if (!narrowed.IsEmpty)
+                    {
+                        effectiveLocalClip = narrowed;
+                    }
+                }
+
+                PaintPortableClientAndFrame(graphics, effectiveLocalClip);
             }
         }
 
@@ -11994,8 +12035,20 @@ public unsafe partial class Control :
 #if LIBREWINFORMS_PORTABLE
         if ((newLocation || newSize) && GetState(States.Visible))
         {
-            InvalidatePortablePlace(oldBounds);
-            InvalidatePortablePlace(Bounds);
+            if (newLocation
+                && !newSize
+                && ParentInternal is not null
+                && BackColor.A == 255
+                && BackgroundImage is null
+                && !GetStyle(ControlStyles.SupportsTransparentBackColor))
+            {
+                RequestPortableBoundsSyncPlace(oldBounds, Bounds);
+            }
+            else
+            {
+                InvalidatePortablePlace(oldBounds);
+                InvalidatePortablePlace(Bounds);
+            }
         }
 #endif
 

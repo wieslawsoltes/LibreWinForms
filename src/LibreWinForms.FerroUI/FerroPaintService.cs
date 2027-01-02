@@ -54,6 +54,20 @@ public sealed class FerroPaintService : ILibrePaintService, ILibreAdornerService
     public void InvalidateAll(LibreHandle target)
         => SchedulePaint(target, dirtyRectangle: null);
 
+    public void RequestBoundsSync(LibreHandle target, LibreRectangle oldBounds, LibreRectangle newBounds)
+    {
+        FerroLibreWindow window = ResolveFerroWindow(target);
+        FerroDispatcher dispatcher = window.Dispatcher;
+        if (dispatcher.CheckAccess())
+        {
+            window.RequestBoundsSync();
+        }
+        else
+        {
+            dispatcher.Post(window.RequestBoundsSync);
+        }
+    }
+
     public void Present(LibreHandle target)
     {
         ILibreWindow window = ResolveAnyWindow(target);

@@ -15,8 +15,109 @@ public sealed class FerroTextRendererService : ILibreTextRendererService, ILibre
 {
     private const string DefaultFamilyName = "Sans-Serif";
     private const float DefaultFontSizePixels = 12f;
+    private const int MeasureCacheGenerationLimit = 2048;
 
     private readonly FerroDrawingBackend _drawingBackend;
+
+    [ThreadStatic]
+    private static MeasureTextCache? s_measureCache;
+
+    [ThreadStatic]
+    private static Dictionary<LibreTextFormat, StringFormat>? s_stringFormatCache;
+
+    [ThreadStatic]
+    private static Dictionary<int, SolidBrush>? s_solidBrushCache;
+
+    private readonly record struct MeasureTextKey(
+        string Text,
+        string Family,
+        int SizePxBits,
+        uint Weight,
+        LibreDrawingFontSlant Slant,
+        int MaxWidthBits,
+        LibreTextFormat Format);
+
+    private sealed class MeasureTextCache
+    {
+        private Dictionary<MeasureTextKey, Size> _current = new(256);
+        private Dictionary<MeasureTextKey, Size> _previous = new(256);
+
+        public bool TryGet(in MeasureTextKey key, out Size size)
+        {
+            if (_current.TryGetValue(key, out size))
+            {
+                return true;
+            }
+
+            if (_previous.TryGetValue(key, out size))
+            {
+                if (_current.Count >= MeasureCacheGenerationLimit)
+                {
+                    Rotate();
+                }
+
+                _current[key] = size;
+                return true;
+            }
+
+            return false;
+        }
+
+        public void Set(in MeasureTextKey key, Size size)
+        {
+            if (_current.Count >= MeasureCacheGenerationLimit)
+            {
+                Rotate();
+            }
+
+            _current[key] = size;
+        }
+
+        private void Rotate()
+        {
+            Dictionary<MeasureTextKey, Size> old = _previous;
+            old.Clear();
+            _previous = _current;
+            _current = old;
+        }
+    }
+
+    private static SolidBrush GetCachedSolidBrush(Color color)
+    {
+        Dictionary<int, SolidBrush> cache = s_solidBrushCache ??= new Dictionary<int, SolidBrush>(32);
+        int argb = color.ToArgb();
+        if (cache.TryGetValue(argb, out SolidBrush? brush))
+        {
+            return brush;
+        }
+
+        if (cache.Count >= 128)
+        {
+            cache.Clear();
+        }
+
+        brush = new SolidBrush(color);
+        cache[argb] = brush;
+        return brush;
+    }
+
+    private static StringFormat GetCachedStringFormat(LibreTextFormat format)
+    {
+        Dictionary<LibreTextFormat, StringFormat> cache = s_stringFormatCache ??= new Dictionary<LibreTextFormat, StringFormat>(16);
+        if (cache.TryGetValue(format, out StringFormat? sf))
+        {
+            return sf;
+        }
+
+        if (cache.Count >= 64)
+        {
+            cache.Clear();
+        }
+
+        sf = CreateStringFormat(format);
+        cache[format] = sf;
+        return sf;
+    }
 
     public FerroTextRendererService(FerroDrawingBackend drawingBackend)
     {
@@ -62,6 +163,25 @@ public sealed class FerroTextRendererService : ILibreTextRendererService, ILibre
             ? proposedSize.Width
             : 0f;
 
+        MeasureTextCache? cache = null;
+        MeasureTextKey key = default;
+        if (processed.Length <= 256)
+        {
+            cache = s_measureCache ??= new MeasureTextCache();
+            key = new MeasureTextKey(
+                processed,
+                spec.FamilyName,
+                BitConverter.SingleToInt32Bits(spec.FontSize),
+                spec.Weight,
+                spec.Slant,
+                BitConverter.SingleToInt32Bits(maxWidth),
+                format);
+            if (cache.TryGet(in key, out Size cached))
+            {
+                return cached;
+            }
+        }
+
         LibreDrawingTextMetrics metrics = _drawingBackend.TextShaping.MeasureText(
             processed.AsSpan(),
             in spec,
@@ -70,7 +190,9 @@ public sealed class FerroTextRendererService : ILibreTextRendererService, ILibre
         int horizontalPadding = ResolveHorizontalPadding(format, spec.FontSize);
         int width = Math.Max(0, (int)MathF.Ceiling(metrics.Width) + horizontalPadding);
         int height = Math.Max(0, (int)MathF.Ceiling(metrics.Height));
-        return new Size(width, height);
+        Size measured = new(width, height);
+        cache?.Set(in key, measured);
+        return measured;
     }
 
     public void DrawText(
@@ -92,8 +214,7 @@ public sealed class FerroTextRendererService : ILibreTextRendererService, ILibre
 
         if (backColor != Color.Transparent && backColor.A > 0)
         {
-            using SolidBrush bgBrush = new(backColor);
-            graphics.FillRectangle(bgBrush, bounds);
+            graphics.FillRectangle(GetCachedSolidBrush(backColor), bounds);
         }
 
         if (text.Length == 0)
@@ -102,8 +223,8 @@ public sealed class FerroTextRendererService : ILibreTextRendererService, ILibre
         }
 
         string processed = StripAccessKeyPrefix(text, format);
-        using StringFormat sf = CreateStringFormat(format);
-        using SolidBrush fgBrush = new(foreColor);
+        StringFormat sf = GetCachedStringFormat(format);
+        SolidBrush fgBrush = GetCachedSolidBrush(foreColor);
         Font effectiveFont = font ?? SystemFonts.DefaultFont;
         graphics.DrawString(processed, effectiveFont, fgBrush, bounds, sf);
     }
