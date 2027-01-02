@@ -827,6 +827,47 @@ public sealed unsafe class FerroRenderer : FerroHostHandleBase
         return new FerroBitmap(Api, bitmapHandle);
     }
 
+    public bool SupportsBitmapUpdate
+        => FerroHostLibraryLoader.HasSlot(Api, 75) && Api->BitmapUpdateRgba != null;
+
+    public bool TryUpdateBitmapRgba(
+        FerroBitmap bitmap,
+        uint x,
+        uint y,
+        uint width,
+        uint height,
+        uint stride,
+        ReadOnlySpan<byte> rgba)
+    {
+        ArgumentNullException.ThrowIfNull(bitmap);
+        if (!SupportsBitmapUpdate)
+        {
+            return false;
+        }
+
+        ulong rendererHandle = Handle;
+        ulong bitmapHandle = bitmap.Handle;
+        fixed (byte* ptr = rgba)
+        {
+            var status = (FerroHostStatus)Api->BitmapUpdateRgba(
+                rendererHandle,
+                bitmapHandle,
+                x,
+                y,
+                width,
+                height,
+                stride,
+                ptr,
+                (uint)rgba.Length);
+            if (status == FerroHostStatus.Unsupported)
+            {
+                return false;
+            }
+            FerroHostLibraryLoader.ThrowIfFailed(status, Api, "bitmap_update_rgba");
+        }
+        return true;
+    }
+
     public FerroBitmap DecodeBitmap(ReadOnlySpan<byte> encodedBytes)
     {
         ulong rendererHandle = Handle;
@@ -1098,6 +1139,33 @@ public sealed unsafe class FerroCompositor : FerroHostHandleBase
         var status = (FerroHostStatus)Api->TargetCreateForRawHandle(Handle, &copy, width, height, scale, &targetHandle);
         FerroHostLibraryLoader.ThrowIfFailed(status, Api, "target_create_for_raw_handle");
         return new FerroRenderTarget(Api, targetHandle);
+    }
+
+    public bool SupportsDisplayLists
+        => FerroHostLibraryLoader.HasSlot(Api, 76) && Api->DisplayListCreateFromRing != null;
+
+    public FerroDisplayList CreateDisplayListFromRing(ReadOnlySpan<byte> ringBytes)
+    {
+        if (!SupportsDisplayLists)
+        {
+            throw new FerroHostException(
+                FerroHostStatus.Unsupported,
+                "display_list_create_from_ring",
+                "Loaded ferroui_host_capi predates display_list_create_from_ring (slot 76).");
+        }
+
+        ulong compHandle = Handle;
+        ulong dlHandle = 0;
+        fixed (byte* ptr = ringBytes)
+        {
+            var status = (FerroHostStatus)Api->DisplayListCreateFromRing(
+                compHandle,
+                ringBytes.IsEmpty ? null : ptr,
+                (uint)ringBytes.Length,
+                &dlHandle);
+            FerroHostLibraryLoader.ThrowIfFailed(status, Api, "display_list_create_from_ring");
+        }
+        return new FerroDisplayList(Api, dlHandle);
     }
 
     public void SubmitRing(FerroRenderTarget target, ReadOnlySpan<byte> ringBytes)
@@ -1419,6 +1487,13 @@ public sealed unsafe class FerroFont : FerroHostHandleBase
 public sealed unsafe class FerroGlyphRun : FerroHostHandleBase
 {
     internal FerroGlyphRun(FerroHostApi* api, ulong handle) : base(api, handle)
+    {
+    }
+}
+
+public sealed unsafe class FerroDisplayList : FerroHostHandleBase
+{
+    internal FerroDisplayList(FerroHostApi* api, ulong handle) : base(api, handle)
     {
     }
 }

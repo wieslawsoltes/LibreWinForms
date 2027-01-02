@@ -34,6 +34,17 @@ public interface ILibreRetainedPaintFrame : ILibrePaintFrame
         LibreHandle target,
         LibreRectangle bounds,
         LibreRectangle clipRectangle);
+
+    /// <summary>
+    /// Opens or reuses a retained layer while indicating whether the control paints opaque content
+    /// (allowing clipped partial-damage overlay patches when only a sub-rectangle was invalidated).
+    /// </summary>
+    ILibrePaintLayer OpenLayer(
+        LibreHandle target,
+        LibreRectangle bounds,
+        LibreRectangle clipRectangle,
+        bool isOpaqueContent)
+        => OpenLayer(target, bounds, clipRectangle);
 }
 
 /// <summary>A frame-scoped retained control layer.</summary>
@@ -44,6 +55,13 @@ public interface ILibrePaintLayer : IDisposable
     /// the renderer retained the existing recording.
     /// </summary>
     System.Drawing.Graphics? Graphics { get; }
+
+    /// <summary>
+    /// Optional control-local dirty sub-rectangle when the backend preserves previously painted
+    /// content outside this rectangle (e.g. clipped GPU overlay patch). Callers may narrow
+    /// <c>PaintEventArgs.ClipRectangle</c> to this sub-rectangle.
+    /// </summary>
+    LibreRectangle? PartialLocalClipRectangle => null;
 }
 
 /// <summary>Schedules drawing without leaking renderer-specific surface objects into canonical WinForms.</summary>
@@ -64,6 +82,24 @@ public interface ILibrePaintService
     void Invalidate(LibreHandle target, LibreRectangle dirtyRectangle);
 
     void InvalidateAll(LibreHandle target);
+
+    /// <summary>
+    /// Notifies the window that an opaque logical child changed location without changing size.
+    /// Retained GPU compositors update only the child's bounds without dirtying C# paint layers;
+    /// flat backends default to invalidating both the old and new rectangles.
+    /// </summary>
+    void RequestBoundsSync(LibreHandle target, LibreRectangle oldBounds, LibreRectangle newBounds)
+    {
+        if (oldBounds.Width > 0 && oldBounds.Height > 0)
+        {
+            Invalidate(target, oldBounds);
+        }
+
+        if (newBounds.Width > 0 && newBounds.Height > 0)
+        {
+            Invalidate(target, newBounds);
+        }
+    }
 
     /// <summary>
     /// Synchronously processes paint already pending for the target window on

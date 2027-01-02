@@ -68,9 +68,16 @@ public partial class Graphics :
     // clips retain the actual world/page/container/host mapping at capture time.
     private Matrix3x2 _clipContextTransform = Matrix3x2.Identity;
     private Matrix3x2 _clipDeviceTransform = Matrix3x2.Identity;
-    private bool _hasPushedClip;
+    private PushedClipKind _pushedClipKind;
     private bool _hasPushedCompositingMode;
     private int _disposed;
+
+    private enum PushedClipKind : byte
+    {
+        None = 0,
+        Rect = 1,
+        Geometry = 2,
+    }
 
     public DrawingContext DrawingContext => _context;
 
@@ -1129,7 +1136,7 @@ public partial class Graphics :
     public GraphicsState Save()
     {
         var state = new GraphicsState(++_nextStateId);
-        SaveContext(state, isContainer: false, hasInheritedClip: false);
+        SaveContext(state, isContainer: false, inheritedClipKind: PushedClipKind.None);
         return state;
     }
 
@@ -1225,12 +1232,12 @@ public partial class Graphics :
     private GraphicsContainer BeginContainerCore(Matrix3x2 containerTransform)
     {
         var container = new GraphicsContainer(++_nextStateId);
-        bool hasInheritedClip = _hasPushedClip;
-        SaveContext(container, isContainer: true, hasInheritedClip);
+        PushedClipKind inheritedClipKind = _pushedClipKind;
+        SaveContext(container, isContainer: true, inheritedClipKind);
 
         // Keep the parent's effective clip as an enclosing recorder clip while
         // exposing a fresh, infinite public clip inside the new container.
-        _hasPushedClip = false;
+        _pushedClipKind = PushedClipKind.None;
         _clip?.Dispose();
         _clip = null;
         _clipContextTransform = Matrix3x2.Identity;
@@ -1251,12 +1258,12 @@ public partial class Graphics :
         return container;
     }
 
-    private void SaveContext(object state, bool isContainer, bool hasInheritedClip)
+    private void SaveContext(object state, bool isContainer, PushedClipKind inheritedClipKind)
     {
         _savedStates.Add(new SavedGraphicsContext(
             state,
             isContainer,
-            hasInheritedClip,
+            inheritedClipKind,
             _transform.Value,
             _containerTransform,
             _windowTransform,
@@ -1290,19 +1297,31 @@ public partial class Graphics :
         return -1;
     }
 
-    private void RestoreContext(int stateIndex)
+    private void PopClipKind(PushedClipKind kind)
     {
-        if (_hasPushedClip)
+        if (kind == PushedClipKind.Rect)
+        {
+            _context.PopClip();
+        }
+        else if (kind == PushedClipKind.Geometry)
         {
             _context.PopGeometryClip();
-            _hasPushedClip = false;
+        }
+    }
+
+    private void RestoreContext(int stateIndex)
+    {
+        if (_pushedClipKind != PushedClipKind.None)
+        {
+            PopClipKind(_pushedClipKind);
+            _pushedClipKind = PushedClipKind.None;
         }
 
         for (int index = _savedStates.Count - 1; index >= stateIndex; index--)
         {
-            if (_savedStates[index].HasInheritedClip)
+            if (_savedStates[index].InheritedClipKind != PushedClipKind.None)
             {
-                _context.PopGeometryClip();
+                PopClipKind(_savedStates[index].InheritedClipKind);
             }
         }
 
@@ -1348,7 +1367,7 @@ public partial class Graphics :
     private readonly record struct SavedGraphicsContext(
         object State,
         bool IsContainer,
-        bool HasInheritedClip,
+        PushedClipKind InheritedClipKind,
         Matrix3x2 Transform,
         Matrix3x2 ContainerTransform,
         Matrix3x2 WindowTransform,
@@ -1383,6 +1402,28 @@ public partial class Graphics :
 
     public void SetClip(RectangleF rect, CombineMode combineMode)
     {
+        if (combineMode == CombineMode.Replace)
+        {
+            ReplaceClip(new Region(rect));
+            return;
+        }
+
+        if (combineMode == CombineMode.Intersect)
+        {
+            if (_clip is null || _clip.IsInfiniteForContext())
+            {
+                ReplaceClip(new Region(rect));
+                return;
+            }
+
+            if (_clipDeviceTransform == CombinedTransform && _clip.TryGetSingleRectangle(out RectangleF cur))
+            {
+                RectangleF inter = RectangleF.Intersect(cur, rect);
+                ReplaceClip(new Region(inter));
+                return;
+            }
+        }
+
         using var region = new Region(rect);
         SetClip(region, combineMode);
     }
@@ -1504,10 +1545,10 @@ public partial class Graphics :
         Matrix3x2? contextTransform = null,
         Matrix3x2? deviceTransform = null)
     {
-        if (_hasPushedClip)
+        if (_pushedClipKind != PushedClipKind.None)
         {
-            _context.PopGeometryClip();
-            _hasPushedClip = false;
+            PopClipKind(_pushedClipKind);
+            _pushedClipKind = PushedClipKind.None;
         }
 
         _clip?.Dispose();
@@ -1523,23 +1564,32 @@ public partial class Graphics :
 
     private void PushCurrentClip()
     {
-        if (_clip == null || _clip.IsInfinite(this))
+        if (_clip == null || _clip.IsInfiniteForContext())
         {
+            return;
+        }
+
+        if (_clip.TryGetSingleRectangle(out RectangleF clipRect))
+        {
+            _context.PushClip(
+                new Rect(clipRect.X, clipRect.Y, clipRect.Width, clipRect.Height),
+                ToMatrix4x4(_clipDeviceTransform));
+            _pushedClipKind = PushedClipKind.Rect;
             return;
         }
 
         _context.PushGeometryClip(
             _clip.CreatePathGeometry(GetFiniteDrawingUniverse(_clipDeviceTransform)),
             ToMatrix4x4(_clipDeviceTransform));
-        _hasPushedClip = true;
+        _pushedClipKind = PushedClipKind.Geometry;
     }
 
     private void SuspendRecorderState()
     {
-        if (_hasPushedClip)
+        if (_pushedClipKind != PushedClipKind.None)
         {
-            _context.PopGeometryClip();
-            _hasPushedClip = false;
+            PopClipKind(_pushedClipKind);
+            _pushedClipKind = PushedClipKind.None;
         }
 
         PopCurrentCompositingMode();
@@ -3500,7 +3550,8 @@ public partial class Graphics :
         bool sourceGdiText = false, DrawingGdiTextPolicy? gdiPolicy = null)
     {
         var layoutArea = new SizeF(layoutRectangle.Width, layoutRectangle.Height);
-        FormattedTextLayout formatted = CreateFormattedTextLayout(text, font, layoutArea, format, sourceMetrics: sourceMetrics);
+        FormattedTextLayout formatted = GetOrCreateFormattedTextLayout(
+            text, font, layoutArea, format, retainCompleteParagraph: false, sourceMetrics, out PreparedDrawingGlyphRun[]? cachedRuns);
         if (formatted.Layout.Glyphs.Count == 0)
         {
             return;
@@ -3517,7 +3568,7 @@ public partial class Graphics :
             : GetRectangleAlignmentOffset(formatted.Layout.ContentSize.Y, layoutRectangle.Height, format.LineAlignment);
         var origin = new Vector2(layoutRectangle.X + offsetX, layoutRectangle.Y + offsetY);
         var transform = CurrentTransform4x4();
-        PreparedDrawingGlyphRun[] runs = PrepareDrawingGlyphRuns(formatted.Layout);
+        PreparedDrawingGlyphRun[] runs = cachedRuns ?? PrepareDrawingGlyphRuns(formatted.Layout);
         float fontSize = GetFontPixelSize(font);
         PreparedDrawingGlyphPaint prepared = PrepareDrawingGlyphPaint(runs, font.Style,
             fontSize, brush, origin, transform, sourcePolicy, sourceGdiText, gdiPolicy);
@@ -3855,6 +3906,305 @@ public partial class Graphics :
         }
     }
 
+    private readonly struct FormattedTextCacheKey : IEquatable<FormattedTextCacheKey>
+    {
+        public readonly string Text;
+        public readonly ProGPU.Text.TtfFont Font;
+        public readonly int FontSizeBits;
+        public readonly int WidthBits;
+        public readonly int HeightBits;
+        public readonly StringFormatFlags Flags;
+        public readonly StringAlignment Alignment;
+        public readonly StringAlignment LineAlignment;
+        public readonly StringTrimming Trimming;
+        public readonly HotkeyPrefix HotkeyPrefix;
+        public readonly StringDigitSubstitute DigitSubMethod;
+        public readonly int DigitSubLanguage;
+        public readonly bool RetainCompleteParagraph;
+        public readonly ProGPU.Text.SourceDeviceLineMetrics? SourceMetrics;
+        private readonly int _hash;
+
+        public FormattedTextCacheKey(
+            string text,
+            ProGPU.Text.TtfFont font,
+            float fontSize,
+            float width,
+            float height,
+            StringFormatFlags flags,
+            StringAlignment alignment,
+            StringAlignment lineAlignment,
+            StringTrimming trimming,
+            HotkeyPrefix hotkeyPrefix,
+            StringDigitSubstitute digitSubMethod,
+            int digitSubLanguage,
+            bool retainCompleteParagraph,
+            ProGPU.Text.SourceDeviceLineMetrics? sourceMetrics)
+        {
+            Text = text;
+            Font = font;
+            FontSizeBits = BitConverter.SingleToInt32Bits(fontSize);
+            WidthBits = BitConverter.SingleToInt32Bits(width);
+            HeightBits = BitConverter.SingleToInt32Bits(height);
+            Flags = flags;
+            Alignment = alignment;
+            LineAlignment = lineAlignment;
+            Trimming = trimming;
+            HotkeyPrefix = hotkeyPrefix;
+            DigitSubMethod = digitSubMethod;
+            DigitSubLanguage = digitSubLanguage;
+            RetainCompleteParagraph = retainCompleteParagraph;
+            SourceMetrics = sourceMetrics;
+
+            HashCode hc = new();
+            hc.Add(text, StringComparer.Ordinal);
+            hc.Add(RuntimeHelpers.GetHashCode(font));
+            hc.Add(FontSizeBits);
+            hc.Add(WidthBits);
+            hc.Add(HeightBits);
+            hc.Add((int)flags);
+            hc.Add(((int)alignment << 16) | ((int)lineAlignment << 8) | (int)trimming);
+            hc.Add(((int)hotkeyPrefix << 16) | ((int)digitSubMethod << 8) | (retainCompleteParagraph ? 1 : 0));
+            hc.Add(digitSubLanguage);
+            if (sourceMetrics is not null)
+            {
+                hc.Add(sourceMetrics);
+            }
+            _hash = hc.ToHashCode();
+        }
+
+        public bool Equals(FormattedTextCacheKey other)
+            => _hash == other._hash
+                && FontSizeBits == other.FontSizeBits
+                && WidthBits == other.WidthBits
+                && HeightBits == other.HeightBits
+                && Flags == other.Flags
+                && Alignment == other.Alignment
+                && LineAlignment == other.LineAlignment
+                && Trimming == other.Trimming
+                && HotkeyPrefix == other.HotkeyPrefix
+                && DigitSubMethod == other.DigitSubMethod
+                && DigitSubLanguage == other.DigitSubLanguage
+                && RetainCompleteParagraph == other.RetainCompleteParagraph
+                && ReferenceEquals(Font, other.Font)
+                && Equals(SourceMetrics, other.SourceMetrics)
+                && string.Equals(Text, other.Text, StringComparison.Ordinal);
+
+        public override bool Equals(object? obj) => obj is FormattedTextCacheKey other && Equals(other);
+        public override int GetHashCode() => _hash;
+    }
+
+    private readonly struct CachedFormattedTextEntry(FormattedTextLayout formatted, PreparedDrawingGlyphRun[] runs)
+    {
+        public readonly FormattedTextLayout Formatted = formatted;
+        public readonly PreparedDrawingGlyphRun[] Runs = runs;
+    }
+
+    private sealed class ThreadFormattedTextCache
+    {
+        private const int GenerationLimit = 4096;
+        private Dictionary<FormattedTextCacheKey, CachedFormattedTextEntry> _cur = new(512);
+        private Dictionary<FormattedTextCacheKey, CachedFormattedTextEntry> _prev = new(512);
+
+        public bool TryGet(in FormattedTextCacheKey key, out CachedFormattedTextEntry entry)
+        {
+            if (_cur.TryGetValue(key, out entry))
+            {
+                return true;
+            }
+            if (_prev.TryGetValue(key, out entry))
+            {
+                Insert(in key, in entry);
+                return true;
+            }
+            return false;
+        }
+
+        public void Insert(in FormattedTextCacheKey key, in CachedFormattedTextEntry entry)
+        {
+            if (_cur.Count >= GenerationLimit)
+            {
+                (_cur, _prev) = (_prev, _cur);
+                _cur.Clear();
+            }
+            _cur[key] = entry;
+        }
+    }
+
+    [ThreadStatic]
+    private static ThreadFormattedTextCache? t_formattedTextCache;
+
+    private static PreparedDrawingGlyphRun[] BuildPreparedDrawingGlyphRuns(ProGPU.Text.TextLayout layout)
+    {
+        int glyphCount = layout.Glyphs.Count;
+        if (glyphCount == 0) return [];
+
+        int runCount = 1;
+        for (int i = 1; i < glyphCount; i++)
+            if (!ReferenceEquals(layout.Glyphs[i - 1].Font, layout.Glyphs[i].Font)) runCount++;
+        var runs = new PreparedDrawingGlyphRun[runCount];
+        int runIndex = 0;
+        for (int start = 0; start < glyphCount;)
+        {
+            ProGPU.Text.TtfFont face = layout.Glyphs[start].Font;
+            int end = start + 1;
+            while (end < glyphCount && ReferenceEquals(face, layout.Glyphs[end].Font)) end++;
+            var indices = new ushort[end - start];
+            var positions = new Vector2[indices.Length];
+            for (int i = 0; i < indices.Length; i++)
+            {
+                ProGPU.Text.TextRunGlyph glyph = layout.Glyphs[start + i];
+                indices[i] = glyph.GlyphIndex;
+                positions[i] = glyph.Position;
+            }
+            runs[runIndex++] = new PreparedDrawingGlyphRun(face, indices, positions);
+            start = end;
+        }
+        return runs;
+    }
+
+    private FormattedTextLayout GetOrCreateFormattedTextLayout(
+        string text,
+        Font font,
+        SizeF layoutArea,
+        StringFormat format,
+        bool retainCompleteParagraph,
+        ProGPU.Text.SourceDeviceLineMetrics? sourceMetrics,
+        out PreparedDrawingGlyphRun[]? preparedRuns)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(font);
+        ArgumentNullException.ThrowIfNull(format);
+        format.EnsureNotDisposed();
+
+        float[] tabStops = format.GetTabStops(out float firstTabOffset);
+        bool cacheable = text.Length <= 512 && tabStops.Length == 0 && firstTabOffset == 0f;
+        if (cacheable)
+        {
+            float fontSize = GetFontPixelSize(font);
+            float maxW = layoutArea.Width > 0f && float.IsFinite(layoutArea.Width) ? layoutArea.Width : float.PositiveInfinity;
+            float maxH = layoutArea.Height > 0f && float.IsFinite(layoutArea.Height) ? layoutArea.Height : float.PositiveInfinity;
+            StringFormatFlags flags = format.FormatFlags;
+            bool noWrap = (flags & StringFormatFlags.NoWrap) != 0;
+            ThreadFormattedTextCache cache = t_formattedTextCache ??= new ThreadFormattedTextCache();
+
+            // Fast path for NoWrap strings (TightFormat, CenterFormat, non-overflowing EllipsisFormat):
+            // initial shaping is independent of width/height/alignment! Cache an unconstrained entry so
+            // oscillating container widths never miss the cache when the text fits.
+            if (noWrap)
+            {
+                var unconstrainedKey = new FormattedTextCacheKey(
+                    text,
+                    font.TtfFont,
+                    fontSize,
+                    float.PositiveInfinity,
+                    float.PositiveInfinity,
+                    flags,
+                    StringAlignment.Near,
+                    StringAlignment.Near,
+                    StringTrimming.None,
+                    format.HotkeyPrefix,
+                    format.DigitSubstitutionMethod,
+                    format.DigitSubstitutionLanguage,
+                    retainCompleteParagraph,
+                    sourceMetrics);
+
+                if (cache.TryGet(in unconstrainedKey, out CachedFormattedTextEntry unconstrainedHit))
+                {
+                    if (CanReuseUnconstrainedNoWrap(unconstrainedHit.Formatted, font, fontSize, maxW, maxH, flags, format.Trimming, retainCompleteParagraph, sourceMetrics))
+                    {
+                        preparedRuns = unconstrainedHit.Runs;
+                        return unconstrainedHit.Formatted;
+                    }
+                }
+                else
+                {
+                    FormattedTextLayout baseComputed = CreateFormattedTextLayoutUncached(
+                        text, font, new SizeF(0f, 0f), format, retainCompleteParagraph, sourceMetrics, tabStops, firstTabOffset);
+                    PreparedDrawingGlyphRun[] baseRuns = BuildPreparedDrawingGlyphRuns(baseComputed.Layout);
+                    cache.Insert(in unconstrainedKey, new CachedFormattedTextEntry(baseComputed, baseRuns));
+                    if (CanReuseUnconstrainedNoWrap(baseComputed, font, fontSize, maxW, maxH, flags, format.Trimming, retainCompleteParagraph, sourceMetrics))
+                    {
+                        preparedRuns = baseRuns;
+                        return baseComputed;
+                    }
+                }
+            }
+
+            var key = new FormattedTextCacheKey(
+                text,
+                font.TtfFont,
+                fontSize,
+                maxW,
+                maxH,
+                flags,
+                format.Alignment,
+                format.LineAlignment,
+                format.Trimming,
+                format.HotkeyPrefix,
+                format.DigitSubstitutionMethod,
+                format.DigitSubstitutionLanguage,
+                retainCompleteParagraph,
+                sourceMetrics);
+
+            if (cache.TryGet(in key, out CachedFormattedTextEntry hit))
+            {
+                preparedRuns = hit.Runs;
+                return hit.Formatted;
+            }
+
+            FormattedTextLayout computed = CreateFormattedTextLayoutUncached(
+                text, font, layoutArea, format, retainCompleteParagraph, sourceMetrics, tabStops, firstTabOffset);
+            PreparedDrawingGlyphRun[] runs = BuildPreparedDrawingGlyphRuns(computed.Layout);
+            cache.Insert(in key, new CachedFormattedTextEntry(computed, runs));
+            preparedRuns = runs;
+            return computed;
+        }
+
+        FormattedTextLayout uncached = CreateFormattedTextLayoutUncached(
+            text, font, layoutArea, format, retainCompleteParagraph, sourceMetrics, tabStops, firstTabOffset);
+        preparedRuns = BuildPreparedDrawingGlyphRuns(uncached.Layout);
+        return uncached;
+    }
+
+    private static bool CanReuseUnconstrainedNoWrap(
+        FormattedTextLayout computed,
+        Font font,
+        float fontSize,
+        float maxW,
+        float maxH,
+        StringFormatFlags flags,
+        StringTrimming trimming,
+        bool retainCompleteParagraph,
+        ProGPU.Text.SourceDeviceLineMetrics? sourceMetrics)
+    {
+        if (retainCompleteParagraph)
+        {
+            return true;
+        }
+
+        bool lineLimit = (flags & StringFormatFlags.LineLimit) != 0;
+        bool clipToLayout = (flags & StringFormatFlags.NoClip) == 0;
+        float layoutHeightLimit = maxH;
+        if (!lineLimit && clipToLayout && float.IsFinite(maxH))
+        {
+            float lineHeight = GetLineHeight(font, fontSize, sourceMetrics);
+            if (lineHeight > 0f)
+            {
+                layoutHeightLimit = MathF.Ceiling((maxH / lineHeight) - 0.0001f) * lineHeight;
+            }
+        }
+
+        bool exceedsWidth = float.IsFinite(maxW) && computed.Layout.ContentSize.X > maxW + 0.001f;
+        bool exceedsHeight = float.IsFinite(layoutHeightLimit)
+            && computed.Layout.ContentSize.Y > layoutHeightLimit + 0.001f;
+        if (!exceedsWidth && !exceedsHeight)
+        {
+            return true;
+        }
+
+        return trimming == StringTrimming.None && !lineLimit && !(clipToLayout && exceedsHeight);
+    }
+
     private FormattedTextLayout CreateFormattedTextLayout(
         string text,
         Font font,
@@ -3862,12 +4212,18 @@ public partial class Graphics :
         StringFormat format,
         bool retainCompleteParagraph = false,
         ProGPU.Text.SourceDeviceLineMetrics? sourceMetrics = null)
-    {
-        ArgumentNullException.ThrowIfNull(text);
-        ArgumentNullException.ThrowIfNull(font);
-        ArgumentNullException.ThrowIfNull(format);
-        format.EnsureNotDisposed();
+        => GetOrCreateFormattedTextLayout(text, font, layoutArea, format, retainCompleteParagraph, sourceMetrics, out _);
 
+    private FormattedTextLayout CreateFormattedTextLayoutUncached(
+        string text,
+        Font font,
+        SizeF layoutArea,
+        StringFormat format,
+        bool retainCompleteParagraph,
+        ProGPU.Text.SourceDeviceLineMetrics? sourceMetrics,
+        float[] tabStops,
+        float firstTabOffset)
+    {
         StringFormatFlags flags = format.FormatFlags;
         HotkeyText hotkeyText = ApplyHotkeyPrefix(text, format.HotkeyPrefix);
         string displayText = ApplyDigitSubstitution(
@@ -3898,7 +4254,6 @@ public partial class Graphics :
                 ? ProGPU.Text.Shaping.ShapingBufferFlags.PreserveDefaultIgnorables
                 : ProGPU.Text.Shaping.ShapingBufferFlags.None
         };
-        float[] tabStops = format.GetTabStops(out float firstTabOffset);
         var formattingOptions = new ProGPU.Text.TextLayoutFormattingOptions
         {
             EnableFontFallback = (flags & StringFormatFlags.NoFontFallback) == 0,
@@ -5562,16 +5917,16 @@ public partial class Graphics :
         _captureTextSystemSettings = null;
         _textSystemSettingsIdentity = null;
 
-        if (_hasPushedClip)
+        if (_pushedClipKind != PushedClipKind.None)
         {
-            _context.PopGeometryClip();
-            _hasPushedClip = false;
+            PopClipKind(_pushedClipKind);
+            _pushedClipKind = PushedClipKind.None;
         }
         for (int index = _savedStates.Count - 1; index >= 0; index--)
         {
-            if (_savedStates[index].HasInheritedClip)
+            if (_savedStates[index].InheritedClipKind != PushedClipKind.None)
             {
-                _context.PopGeometryClip();
+                PopClipKind(_savedStates[index].InheritedClipKind);
             }
         }
         PopCurrentCompositingMode();

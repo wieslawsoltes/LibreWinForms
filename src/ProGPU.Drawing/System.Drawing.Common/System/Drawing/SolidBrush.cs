@@ -5,6 +5,7 @@ namespace System.Drawing;
 public class SolidBrush : Brush
 {
     private Color _color;
+    private ProGPU.Vector.SolidColorBrush? _cachedVectorBrush;
     private bool _disposed;
     private readonly bool _immutable;
 
@@ -23,7 +24,11 @@ public class SolidBrush : Brush
         {
             ThrowIfDisposed();
             ThrowIfImmutable();
-            _color = value;
+            if (_color != value)
+            {
+                _color = value;
+                _cachedVectorBrush = null;
+            }
         }
     }
 
@@ -47,7 +52,8 @@ public class SolidBrush : Brush
     internal override ProGPU.Vector.Brush ToProGpuBrush()
     {
         ThrowIfDisposed();
-        return new ProGPU.Vector.SolidColorBrush(new Vector4(_color.R / 255f, _color.G / 255f, _color.B / 255f, _color.A / 255f));
+        return _cachedVectorBrush ??= new ProGPU.Vector.SolidColorBrush(
+            new Vector4(_color.R / 255f, _color.G / 255f, _color.B / 255f, _color.A / 255f));
     }
 
     protected override void Dispose(bool disposing)

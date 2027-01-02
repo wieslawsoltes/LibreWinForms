@@ -45,9 +45,11 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow, I
     private bool _cursorVisible = true;
     private LibreSize _minimumSize;
     private LibreSize _maximumSize;
-    private readonly LibreRectangle[] _pendingDirtyRects = new LibreRectangle[4];
+    private readonly LibreRectangle[] _pendingDirtyRects = new LibreRectangle[64];
+    private readonly LibreRectangle[] _presentDirtyScratch = new LibreRectangle[64];
     private int _pendingDirtyCount;
     private bool _fullDirty;
+    private bool _boundsSyncPending;
     private bool _paintPending;
     private bool _hasPresentedFrame;
     private bool _isPresenting;
@@ -614,6 +616,32 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow, I
     public void RequestPaint(LibreRectangle? dirtyRectangle)
         => EnqueueDirtyPaint(dirtyRectangle, requestNativeRedraw: false);
 
+    /// <summary>
+    /// Schedules a lightweight retained-tree bounds synchronization pass without enqueueing
+    /// dirty paint rectangles (opaque child translations move via <c>SetBounds</c> on the GPU).
+    /// </summary>
+    public void RequestBoundsSync()
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        if (!_hasPresentedFrame)
+        {
+            EnqueueDirtyPaint(dirtyRectangle: null, requestNativeRedraw: false);
+            return;
+        }
+
+        _boundsSyncPending = true;
+        bool wasPending = _paintPending;
+        _paintPending = true;
+        if (!wasPending || !_dispatcher.CheckAccess())
+        {
+            _dispatcher.Wake();
+        }
+    }
+
     private void EnqueueDirtyPaint(LibreRectangle? dirtyRectangle, bool requestNativeRedraw)
     {
         if (Volatile.Read(ref _disposed) != 0)
@@ -650,8 +678,24 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow, I
                     }
                     else
                     {
-                        _fullDirty = true;
-                        _pendingDirtyCount = 0;
+                        // Merge into the existing dirty rect that produces the smallest area expansion,
+                        // avoiding a catastrophic fallback to full-window repaint.
+                        int bestIndex = 0;
+                        long bestDelta = long.MaxValue;
+                        for (int i = 0; i < _pendingDirtyCount; i++)
+                        {
+                            LibreRectangle candidate = Union(_pendingDirtyRects[i], rect);
+                            long oldArea = (long)_pendingDirtyRects[i].Width * _pendingDirtyRects[i].Height;
+                            long newArea = (long)candidate.Width * candidate.Height;
+                            long delta = newArea - oldArea;
+                            if (delta < bestDelta)
+                            {
+                                bestDelta = delta;
+                                bestIndex = i;
+                            }
+                        }
+
+                        _pendingDirtyRects[bestIndex] = Union(_pendingDirtyRects[bestIndex], rect);
                     }
                 }
             }
@@ -681,27 +725,36 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow, I
         try
         {
             LibreRectangle surfaceBounds = new(0, 0, Math.Max(1, _bounds.Width), Math.Max(1, _bounds.Height));
-            LibreRectangle[] dirtyRects;
+            ReadOnlyMemory<LibreRectangle> dirtyRectsMemory;
             LibreRectangle dirtyUnion;
-            if (_fullDirty || _pendingDirtyCount == 0)
+            if (_fullDirty || (_pendingDirtyCount == 0 && !_boundsSyncPending))
             {
                 dirtyUnion = surfaceBounds;
-                dirtyRects = [surfaceBounds];
+                _presentDirtyScratch[0] = surfaceBounds;
+                dirtyRectsMemory = _presentDirtyScratch.AsMemory(0, 1);
+            }
+            else if (_pendingDirtyCount == 0)
+            {
+                // Pure bounds/location sync pass: 0 dirty rects so unchanged controls skip OnPaint!
+                dirtyUnion = default;
+                dirtyRectsMemory = ReadOnlyMemory<LibreRectangle>.Empty;
             }
             else
             {
-                dirtyRects = new LibreRectangle[_pendingDirtyCount];
                 dirtyUnion = _pendingDirtyRects[0];
-                dirtyRects[0] = _pendingDirtyRects[0];
+                _presentDirtyScratch[0] = _pendingDirtyRects[0];
                 for (int i = 1; i < _pendingDirtyCount; i++)
                 {
-                    dirtyRects[i] = _pendingDirtyRects[i];
+                    _presentDirtyScratch[i] = _pendingDirtyRects[i];
                     dirtyUnion = Union(dirtyUnion, _pendingDirtyRects[i]);
                 }
+
+                dirtyRectsMemory = _presentDirtyScratch.AsMemory(0, _pendingDirtyCount);
             }
 
             _pendingDirtyCount = 0;
             _fullDirty = false;
+            _boundsSyncPending = false;
             _paintPending = false;
 
             SyncImeFromEvents();
@@ -712,7 +765,7 @@ public sealed class FerroLibreWindow : ILibreWindow, ILibreCustomCursorWindow, I
                 graphicsSurfaceFactory: null,
                 renderer: _runtime.Renderer,
                 scale: _framebufferScale,
-                dirtyRectangles: dirtyRects);
+                dirtyRectangles: dirtyRectsMemory);
             try
             {
                 _events.PaintRequested(frame);

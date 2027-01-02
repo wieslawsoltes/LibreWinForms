@@ -29,6 +29,10 @@ public sealed class Pen : MarshalByRefObject, IDisposable, ICloneable
     private LineCap _startCap;
     private Matrix3x2 _transform = Matrix3x2.Identity;
     private float _width;
+    private ProGPU.Vector.Pen? _cachedVectorPen;
+    private float _cachedVectorPenWidth;
+    private int _cachedSolidArgb;
+    private bool _cachedHasSolidBrush;
 
     public Brush Brush
     {
@@ -46,6 +50,7 @@ public sealed class Pen : MarshalByRefObject, IDisposable, ICloneable
             Brush replacement = (Brush)value.Clone();
             Brush previous = _brush;
             _brush = replacement;
+            _cachedVectorPen = null;
             previous.Dispose();
         }
     }
@@ -61,7 +66,11 @@ public sealed class Pen : MarshalByRefObject, IDisposable, ICloneable
         {
             ThrowIfDisposed();
             ThrowIfImmutable();
-            _width = value;
+            if (_width != value)
+            {
+                _width = value;
+                _cachedVectorPen = null;
+            }
         }
     }
 
@@ -76,7 +85,11 @@ public sealed class Pen : MarshalByRefObject, IDisposable, ICloneable
         {
             ThrowIfDisposed();
             ThrowIfImmutable();
-            _dashStyle = value;
+            if (_dashStyle != value)
+            {
+                _dashStyle = value;
+                _cachedVectorPen = null;
+            }
         }
     }
 
@@ -91,7 +104,11 @@ public sealed class Pen : MarshalByRefObject, IDisposable, ICloneable
         {
             ThrowIfDisposed();
             ThrowIfImmutable();
-            _dashOffset = value;
+            if (_dashOffset != value)
+            {
+                _dashOffset = value;
+                _cachedVectorPen = null;
+            }
         }
     }
 
@@ -107,6 +124,7 @@ public sealed class Pen : MarshalByRefObject, IDisposable, ICloneable
             ThrowIfDisposed();
             ThrowIfImmutable();
             _alignment = value;
+            _cachedVectorPen = null;
         }
     }
 
@@ -147,6 +165,7 @@ public sealed class Pen : MarshalByRefObject, IDisposable, ICloneable
             }
 
             _transform = transform;
+            _cachedVectorPen = null;
         }
     }
 
@@ -169,6 +188,7 @@ public sealed class Pen : MarshalByRefObject, IDisposable, ICloneable
 
             _customDashPattern = (float[])value.Clone();
             _dashStyle = DashStyle.Custom;
+            _cachedVectorPen = null;
         }
     }
 
@@ -220,6 +240,7 @@ public sealed class Pen : MarshalByRefObject, IDisposable, ICloneable
             _customEndCap?.Dispose();
             _customEndCap = replacement;
             _endCap = LineCap.Custom;
+            _cachedVectorPen = null;
         }
     }
 
@@ -248,6 +269,7 @@ public sealed class Pen : MarshalByRefObject, IDisposable, ICloneable
             _customStartCap?.Dispose();
             _customStartCap = replacement;
             _startCap = LineCap.Custom;
+            _cachedVectorPen = null;
         }
     }
 
@@ -264,6 +286,7 @@ public sealed class Pen : MarshalByRefObject, IDisposable, ICloneable
             ThrowIfImmutable();
             ValidateDashCap(value, nameof(value));
             _dashCap = value;
+            _cachedVectorPen = null;
         }
     }
 
@@ -280,6 +303,7 @@ public sealed class Pen : MarshalByRefObject, IDisposable, ICloneable
             ThrowIfImmutable();
             ValidateLineCap(value, nameof(value));
             _endCap = value;
+            _cachedVectorPen = null;
         }
     }
 
@@ -300,6 +324,7 @@ public sealed class Pen : MarshalByRefObject, IDisposable, ICloneable
             }
 
             _lineJoin = value;
+            _cachedVectorPen = null;
         }
     }
 
@@ -315,6 +340,7 @@ public sealed class Pen : MarshalByRefObject, IDisposable, ICloneable
             ThrowIfDisposed();
             ThrowIfImmutable();
             _miterLimit = value < 1f ? 1f : value;
+            _cachedVectorPen = null;
         }
     }
 
@@ -331,6 +357,7 @@ public sealed class Pen : MarshalByRefObject, IDisposable, ICloneable
             ThrowIfImmutable();
             ValidateLineCap(value, nameof(value));
             _startCap = value;
+            _cachedVectorPen = null;
         }
     }
 
@@ -348,6 +375,7 @@ public sealed class Pen : MarshalByRefObject, IDisposable, ICloneable
 
             Brush previous = _brush;
             _brush = new SolidBrush(value);
+            _cachedVectorPen = null;
             previous.Dispose();
         }
     }
@@ -397,6 +425,25 @@ public sealed class Pen : MarshalByRefObject, IDisposable, ICloneable
     internal ProGPU.Vector.Pen ToProGpuPen(float width, Point renderingOrigin)
     {
         ThrowIfDisposed();
+        if (_brush is SolidBrush solidBrush)
+        {
+            int argb = solidBrush.Color.ToArgb();
+            if (_cachedVectorPen is not null
+                && _cachedHasSolidBrush
+                && _cachedSolidArgb == argb
+                && _cachedVectorPenWidth == width)
+            {
+                return _cachedVectorPen;
+            }
+
+            ProGPU.Vector.Pen created = CreateProGpuPen(solidBrush.ToProGpuBrush(), width);
+            _cachedVectorPen = created;
+            _cachedVectorPenWidth = width;
+            _cachedSolidArgb = argb;
+            _cachedHasSolidBrush = true;
+            return created;
+        }
+
         ProGPU.Vector.Brush nativeBrush = Graphics.TransformBrush(_brush, renderingOrigin);
         return CreateProGpuPen(nativeBrush, width);
     }
@@ -529,6 +576,7 @@ public sealed class Pen : MarshalByRefObject, IDisposable, ICloneable
         }
 
         _transform = result;
+        _cachedVectorPen = null;
     }
 
     public void TranslateTransform(float dx, float dy)
@@ -559,6 +607,7 @@ public sealed class Pen : MarshalByRefObject, IDisposable, ICloneable
         _startCap = startCap;
         _endCap = endCap;
         _dashCap = Enum.IsDefined(dashCap) ? dashCap : DashCap.Flat;
+        _cachedVectorPen = null;
     }
 
     private double[]? GetDashArray()
@@ -694,6 +743,7 @@ public sealed class Pen : MarshalByRefObject, IDisposable, ICloneable
         }
 
         _transform = result;
+        _cachedVectorPen = null;
     }
 
     private static bool IsFinite(Matrix3x2 matrix)
